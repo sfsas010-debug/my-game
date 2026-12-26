@@ -1,4 +1,4 @@
-name: Deploy Shadow Bastion to GitHub Pages
+name: Deploy Games to GitHub Pages
 
 on:
   push:
@@ -17,6 +17,9 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: games/shadow-bastion
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -38,7 +41,7 @@ jobs:
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v3
         with:
-          path: './dist'
+          path: './games/shadow-bastion/dist'
 
   deploy:
     environment:
