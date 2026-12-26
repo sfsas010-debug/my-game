@@ -1,0 +1,18 @@
+{
+  "name": "어둠의 성채 — Shadow Bastion",
+  "short_name": "어둠의 성채",
+  "description": "다크 판타지 웨이브 서바이벌 디펜스 & 로그라이크 방치형 RPG",
+  "start_url": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#07080d",
+  "theme_color": "#0b0d14",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
