@@ -83,6 +83,12 @@ export interface BossHudState {
   maxHp: number;
 }
 
+export interface DungeonTransitionState {
+  stage: 1 | 2 | 3;
+  name: string;
+  subtitle: string;
+}
+
 export interface HudSnapshot {
   hp: number;
   maxHp: number;
@@ -91,10 +97,16 @@ export interface HudSnapshot {
   level: number;
   wave: number;
   waveProgress: number; // 0..1
+  stage: 1 | 2 | 3;
+  stageName: string;
+  portalActive: boolean;
+  transition: DungeonTransitionState | null;
   kills: number;
   goldEarned: number;
   elapsedSeconds: number;
   ultCharge: number; // 0..100
+  dashCooldown: number; // seconds remaining
+  dashMaxCooldown: number;
   skills: Partial<Record<SkillId, number>>;
   boss: BossHudState | null;
   bannerText: string | null;

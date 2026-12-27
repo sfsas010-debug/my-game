@@ -2,21 +2,23 @@ import { useEffect, useRef, useState } from 'react';
 import {
   Bot,
   Coins,
+  Compass,
   FastForward,
+  LogOut,
   Pause,
   Play,
   Skull,
   Sparkles,
-  LogOut,
   Volume2,
   VolumeX,
+  Wind,
 } from 'lucide-react';
 import { MAX_WAVES, SKILLS } from '../game/constants';
 import { SurvivalGameEngine } from '../game/engine';
 import type { HudSnapshot, RunResult, SaveData, SkillChoice, SkillId } from '../game/types';
+import { ResultModal } from './ResultModal';
 import { SkillIcon } from './SkillIcon';
 import { SkillModal } from './SkillModal';
-import { ResultModal } from './ResultModal';
 
 interface GameCanvasProps {
   save: SaveData;
@@ -56,10 +58,16 @@ export function GameCanvas({
     level: 1,
     wave: 1,
     waveProgress: 0,
+    stage: 1,
+    stageName: '황혼의 옛 마을',
+    portalActive: false,
+    transition: null,
     kills: 0,
     goldEarned: 0,
     elapsedSeconds: 0,
     ultCharge: 35,
+    dashCooldown: 0,
+    dashMaxCooldown: 3.0,
     skills: {},
     boss: null,
     bannerText: null,
@@ -78,7 +86,6 @@ export function GameCanvas({
     currY: 0,
   });
 
-  // Boot canvas engine once per battle mount
   useEffect(() => {
     const canvas = canvasRef.current;
     const container = containerRef.current;
@@ -112,7 +119,7 @@ export function GameCanvas({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Keyboard controls (WASD / Arrows + Space for Ult + Esc for Pause)
+  // Keyboard controls (WASD/Arrows + Shift for Dash + Space for Ult + Esc for Pause)
   useEffect(() => {
     const syncKeyboardVector = () => {
       const keys = keysRef.current;
@@ -129,6 +136,11 @@ export function GameCanvas({
       if (e.code === 'Space') {
         e.preventDefault();
         engineRef.current?.triggerUltimate();
+        return;
+      }
+      if (e.code === 'ShiftLeft' || e.code === 'ShiftRight' || e.code === 'KeyK') {
+        e.preventDefault();
+        engineRef.current?.triggerDash();
         return;
       }
       if (e.code === 'Escape' && !skillChoices && !result) {
@@ -156,7 +168,6 @@ export function GameCanvas({
     };
   }, [skillChoices, result]);
 
-  // Pointer / Touch virtual joystick
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     if (paused || skillChoices || result) return;
     const rect = e.currentTarget.getBoundingClientRect();
@@ -191,7 +202,7 @@ export function GameCanvas({
     });
 
     if (dist > 6) {
-      engineRef.current?.setInputVector((dx / maxR), (dy / maxR));
+      engineRef.current?.setInputVector(dx / maxR, dy / maxR);
     } else {
       engineRef.current?.setInputVector(0, 0);
     }
@@ -222,6 +233,7 @@ export function GameCanvas({
   const expPct = Math.min(100, (hud.exp / Math.max(1, hud.expToNext)) * 100);
   const hpPct = Math.min(100, (hud.hp / Math.max(1, hud.maxHp)) * 100);
   const ultReady = hud.ultCharge >= 100;
+  const dashReady = hud.dashCooldown <= 0.05;
   const equippedSkillIds = Object.keys(hud.skills) as SkillId[];
 
   return (
@@ -261,7 +273,7 @@ export function GameCanvas({
         </div>
 
         <div className="flex items-start justify-between gap-2 px-3 pt-2.5">
-          {/* Left: Level & HP */}
+          {/* Left: Level, Resources, HP, Dungeon Stage */}
           <div className="flex flex-col gap-1.5">
             <div className="flex items-center gap-1.5">
               <span className="rounded-lg bg-sky-500/20 border border-sky-400/50 px-2 py-0.5 text-xs font-black text-sky-200">
@@ -276,7 +288,7 @@ export function GameCanvas({
                 {hud.kills}
               </span>
             </div>
-            {/* Compact Player HP bar */}
+
             <div className="w-36 rounded-full bg-slate-950/85 border border-white/10 p-0.5">
               <div className="relative h-3 w-full overflow-hidden rounded-full bg-slate-900">
                 <div
@@ -291,6 +303,14 @@ export function GameCanvas({
                   {hud.hp} / {hud.maxHp}
                 </span>
               </div>
+            </div>
+
+            {/* Stage / Dungeon Name Pill */}
+            <div className="inline-flex items-center gap-1 self-start rounded-lg border border-amber-400/25 bg-slate-950/75 px-2 py-0.5 text-[10px] font-bold text-amber-200/95">
+              <Compass className="w-3 h-3 text-amber-400" />
+              <span>
+                {hud.stage}막 · {hud.stageName}
+              </span>
             </div>
           </div>
 
@@ -337,8 +357,15 @@ export function GameCanvas({
           </div>
         )}
 
+        {/* Portal Open Prompt */}
+        {hud.portalActive && (
+          <div className="mx-auto mt-2.5 rounded-full border border-purple-400/70 bg-purple-950/90 px-4 py-1.5 text-xs font-black text-amber-200 shadow-lg shadow-purple-900/50 animate-pulse">
+            ✦ 북쪽 성문의 차원 포털로 이동하세요! ✦
+          </div>
+        )}
+
         {/* Wave / Event Announcement Banner */}
-        {hud.bannerText && (
+        {hud.bannerText && !hud.portalActive && (
           <div className="mx-auto mt-3 rounded-full border border-amber-400/45 bg-slate-950/85 px-4 py-1.5 text-xs font-black text-amber-200 shadow-lg backdrop-blur">
             {hud.bannerText}
           </div>
@@ -347,8 +374,8 @@ export function GameCanvas({
 
       {/* Bottom Controls Dock */}
       <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 px-3 pb-4 pt-2 flex items-end justify-between gap-2">
-        {/* Equipped Skills Bar */}
-        <div className="flex flex-col gap-1.5 max-w-[66%]">
+        {/* Left: Equipped Skills + AUTO / 2x */}
+        <div className="flex flex-col gap-1.5 max-w-[54%]">
           <div className="flex flex-wrap gap-1">
             {equippedSkillIds.map((sid) => {
               const def = SKILLS[sid];
@@ -369,7 +396,6 @@ export function GameCanvas({
             })}
           </div>
 
-          {/* Toggles: AUTO & 2x Speed */}
           <div className="pointer-events-auto flex items-center gap-1.5">
             <button
               type="button"
@@ -398,23 +424,59 @@ export function GameCanvas({
           </div>
         </div>
 
-        {/* Ultimate Active Button */}
-        <button
-          type="button"
-          onClick={() => engineRef.current?.triggerUltimate()}
-          disabled={!ultReady}
-          className={`pointer-events-auto relative flex h-16 w-16 flex-col items-center justify-center rounded-full border-2 transition ${
-            ultReady
-              ? 'border-amber-300 bg-gradient-to-br from-amber-400 to-orange-600 text-slate-950 animate-pulse-glow active:scale-90'
-              : 'border-slate-700 bg-slate-950/85 text-slate-400'
-          }`}
-        >
-          <Sparkles className="w-5 h-5" />
-          <span className="text-[10px] font-black leading-tight mt-0.5">
-            {ultReady ? '심판!' : `${hud.ultCharge}%`}
-          </span>
-        </button>
+        {/* Right: Dash (Dodge) + Ultimate Action Cluster */}
+        <div className="pointer-events-auto flex items-end gap-2.5">
+          {/* Dash / Dodge Button */}
+          <button
+            type="button"
+            onClick={() => engineRef.current?.triggerDash()}
+            disabled={!dashReady}
+            aria-label="회피 대시"
+            className={`relative flex h-14 w-14 flex-col items-center justify-center rounded-full border-2 transition ${
+              dashReady
+                ? 'border-sky-300 bg-gradient-to-br from-sky-500 to-indigo-600 text-white shadow-lg shadow-sky-500/35 active:scale-90'
+                : 'border-slate-700 bg-slate-950/85 text-slate-400'
+            }`}
+          >
+            <Wind className="w-4 h-4" />
+            <span className="text-[10px] font-black leading-tight mt-0.5 tabular-nums">
+              {dashReady ? '회피' : `${hud.dashCooldown.toFixed(1)}s`}
+            </span>
+          </button>
+
+          {/* Ultimate Active Button */}
+          <button
+            type="button"
+            onClick={() => engineRef.current?.triggerUltimate()}
+            disabled={!ultReady}
+            aria-label="궁극기 성광 심판"
+            className={`relative flex h-16 w-16 flex-col items-center justify-center rounded-full border-2 transition ${
+              ultReady
+                ? 'border-amber-300 bg-gradient-to-br from-amber-400 to-orange-600 text-slate-950 animate-pulse-glow active:scale-90'
+                : 'border-slate-700 bg-slate-950/85 text-slate-400'
+            }`}
+          >
+            <Sparkles className="w-5 h-5" />
+            <span className="text-[10px] font-black leading-tight mt-0.5">
+              {ultReady ? '심판!' : `${hud.ultCharge}%`}
+            </span>
+          </button>
+        </div>
       </div>
+
+      {/* Cinematic Next-Dungeon Transition Overlay */}
+      {hud.transition && (
+        <div className="absolute inset-0 z-35 flex flex-col items-center justify-center bg-black/85 backdrop-blur-md px-6 text-center">
+          <div className="w-full max-w-xs rounded-3xl border border-amber-400/40 bg-gradient-to-b from-slate-900/95 to-black/95 px-6 py-7 shadow-2xl">
+            <p className="font-fantasy text-xs tracking-[0.32em] text-amber-400 uppercase">
+              STAGE {hud.transition.stage} ENTERING
+            </p>
+            <h2 className="mt-2 text-2xl font-black text-white">{hud.transition.name}</h2>
+            <div className="mx-auto my-3 h-0.5 w-20 bg-gradient-to-r from-transparent via-amber-400 to-transparent" />
+            <p className="text-xs text-slate-300 leading-relaxed">{hud.transition.subtitle}</p>
+          </div>
+        </div>
+      )}
 
       {/* Level-up Skill Selection Modal */}
       {skillChoices && (
@@ -426,7 +488,9 @@ export function GameCanvas({
         <div className="absolute inset-0 z-30 flex items-center justify-center bg-black/75 backdrop-blur-sm px-6">
           <div className="w-full max-w-xs rounded-3xl border border-white/15 bg-[#121728] p-5 text-center shadow-2xl">
             <h3 className="text-xl font-black text-white">일시정지</h3>
-            <p className="text-xs text-slate-400 mt-1">화면 드래그 또는 WASD로 이동 · Space로 궁극기</p>
+            <p className="text-xs text-slate-400 mt-1">
+              드래그/WASD 이동 · Shift 회피(대시) · Space 궁극기
+            </p>
 
             <div className="mt-5 flex flex-col gap-2.5">
               <button

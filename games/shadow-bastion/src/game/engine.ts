@@ -1,7 +1,22 @@
 import { soundEngine } from './audio';
 import { ALL_SKILL_IDS, BOSS_NAMES, HEROES, MAX_WAVES, SKILLS } from './constants';
 import { spriteBank, type SpriteKey } from './sprites';
-import type { HudSnapshot, Rarity, RunResult, SaveData, SkillChoice, SkillId } from './types';
+import type {
+  DungeonTransitionState,
+  HudSnapshot,
+  Rarity,
+  RunResult,
+  SaveData,
+  SkillChoice,
+  SkillId,
+} from './types';
+import {
+  createDungeonWorld,
+  drawDungeonGround,
+  drawDungeonStructures,
+  resolveWorldCollision,
+  type DungeonWorld,
+} from './world';
 
 type EnemyKind = 'slime' | 'goblin' | 'archer' | 'golem' | 'wraith' | 'boss';
 
@@ -23,9 +38,11 @@ interface Enemy {
   hitFlash: number;
   slowTimer: number;
   attackCooldown: number;
+  chargeRatio: number; // 0..1 bow draw / boss breath charge
   slamTimer: number;
   slamTelegraph: { x: number; y: number; radius: number; timer: number; maxTimer: number } | null;
   phaseOffset: number;
+  stepDustTimer: number;
   color: string;
   accent: string;
 }
@@ -67,6 +84,16 @@ interface Particle {
   color: string;
 }
 
+interface Afterimage {
+  x: number;
+  y: number;
+  flipX: boolean;
+  spriteKey: SpriteKey;
+  life: number;
+  maxLife: number;
+  color: string;
+}
+
 interface FloatingText {
   x: number;
   y: number;
@@ -102,8 +129,9 @@ export interface EngineCallbacks {
   onRunFinished: (result: RunResult) => void;
 }
 
-const ARENA_RADIUS = 960;
-const WAVE_DURATION = 22; // seconds per wave
+const WAVE_DURATION = 20; // seconds per wave
+const BOSS_WAVES = new Set([3, 5, 8, 10, 13, 15]);
+const STAGE_GATE_WAVES = new Set([5, 10]);
 
 export class SurvivalGameEngine {
   private canvas: HTMLCanvasElement;
@@ -122,19 +150,37 @@ export class SurvivalGameEngine {
   private height = 740;
   private dpr = 1;
 
+  // World & Dungeon Stage
+  private stage: 1 | 2 | 3 = 1;
+  private world: DungeonWorld = createDungeonWorld(1);
+  private portalActive = false;
+  private transitionTimer = 0;
+  private transitionInfo: DungeonTransitionState | null = null;
+
   // Player state
   private px = 0;
   private py = 0;
   private pFacing = 0;
   private pFlipX = false;
   private pWalkTime = 0;
+  private pLean = 0;
+  private pStepDustTimer = 0;
+  private pAttackAnim = 0;
+  private pAttackAngle = 0;
   private hp = 130;
   private maxHp = 130;
   private invulnTimer = 0;
   private exp = 0;
-  private expToNext = 28;
+  private expToNext = 26;
   private level = 1;
   private skills: Partial<Record<SkillId, number>> = {};
+
+  // Dash / Dodge state
+  private dashTimer = 0;
+  private dashCooldown = 0;
+  private dashDirX = 1;
+  private dashDirY = 0;
+  private dashGhostTimer = 0;
 
   // Input & Controls
   private inputX = 0;
@@ -166,6 +212,7 @@ export class SurvivalGameEngine {
   private projectiles: Projectile[] = [];
   private pickups: Pickup[] = [];
   private particles: Particle[] = [];
+  private afterimages: Afterimage[] = [];
   private floatingTexts: FloatingText[] = [];
   private lightningBolts: LightningBolt[] = [];
   private shockwaves: ShockwaveRing[] = [];
@@ -177,9 +224,6 @@ export class SurvivalGameEngine {
   private bannerTimer = 0;
   private hudSyncTimer = 0;
   private animTime = 0;
-
-  // Pillars inside arena for dark fantasy atmosphere
-  private pillars: Array<{ x: number; y: number; radius: number }> = [];
 
   constructor(canvas: HTMLCanvasElement, save: SaveData, callbacks: EngineCallbacks) {
     this.canvas = canvas;
@@ -200,8 +244,24 @@ export class SurvivalGameEngine {
     const hpBonus = this.save.upgrades.health * 25;
     this.maxHp = hero.baseHp + hpBonus;
     this.hp = this.maxHp;
+
+    this.stage = 1;
+    this.world = createDungeonWorld(1);
+    this.portalActive = false;
+    this.transitionTimer = 0;
+    this.transitionInfo = null;
+
     this.px = 0;
-    this.py = 0;
+    this.py = 30;
+    this.pFacing = 0;
+    this.pFlipX = false;
+    this.pWalkTime = 0;
+    this.pLean = 0;
+    this.pAttackAnim = 0;
+
+    this.dashTimer = 0;
+    this.dashCooldown = 0;
+
     this.exp = 0;
     this.expToNext = 26;
     this.level = 1;
@@ -212,10 +272,12 @@ export class SurvivalGameEngine {
     this.goldEarned = 0;
     this.ultCharge = 35;
     this.skills = { [hero.startSkill]: 1 };
+
     this.enemies = [];
     this.projectiles = [];
     this.pickups = [];
     this.particles = [];
+    this.afterimages = [];
     this.floatingTexts = [];
     this.lightningBolts = [];
     this.shockwaves = [];
@@ -224,19 +286,7 @@ export class SurvivalGameEngine {
     this.waitingForSkill = false;
     this.paused = false;
 
-    // Decorative bastion brazier pillars arranged in an outer ring
-    this.pillars = [];
-    for (let i = 0; i < 8; i++) {
-      const a = (i / 8) * Math.PI * 2 + Math.PI / 8;
-      this.pillars.push({
-        x: Math.cos(a) * 440,
-        y: Math.sin(a) * 440,
-        radius: 20,
-      });
-    }
-
-    this.showBanner('WAVE 1 — 어둠의 군단이 깨어납니다', 2.6);
-    // Spawn initial welcome pack so action starts immediately!
+    this.showBanner(`1막 · ${this.world.config.name} — WAVE 1`, 2.8);
     for (let i = 0; i < 6; i++) {
       this.spawnEnemy('slime');
     }
@@ -262,12 +312,21 @@ export class SurvivalGameEngine {
       this.lastTimestamp = now;
 
       if (!this.paused && !this.waitingForSkill && !this.finished) {
-        const scaledDt = rawDt * this.speedMultiplier;
-        // Sub-step if 2x speed for collision accuracy
-        const steps = this.speedMultiplier === 2 ? 2 : 1;
-        const stepDt = scaledDt / steps;
-        for (let s = 0; s < steps; s++) {
-          this.update(stepDt);
+        if (this.transitionTimer > 0) {
+          this.animTime += rawDt;
+          this.transitionTimer -= rawDt;
+          if (this.transitionTimer <= 0) {
+            this.transitionTimer = 0;
+            this.transitionInfo = null;
+            this.emitHud();
+          }
+        } else {
+          const scaledDt = rawDt * this.speedMultiplier;
+          const steps = this.speedMultiplier === 2 ? 2 : 1;
+          const stepDt = scaledDt / steps;
+          for (let s = 0; s < steps; s++) {
+            this.update(stepDt);
+          }
         }
       }
 
@@ -310,16 +369,89 @@ export class SurvivalGameEngine {
     this.emitHud();
   }
 
+  private getDashMaxCooldown(): number {
+    return Math.max(1.75, 3.0 - (this.skills.haste ?? 0) * 0.22 - this.save.upgrades.speed * 0.04);
+  }
+
+  public triggerDash(): void {
+    if (
+      this.dashCooldown > 0 ||
+      this.dashTimer > 0 ||
+      this.paused ||
+      this.waitingForSkill ||
+      this.finished ||
+      this.transitionTimer > 0
+    ) {
+      return;
+    }
+
+    let dx = this.inputX;
+    let dy = this.inputY;
+    if (Math.hypot(dx, dy) < 0.08) {
+      dx = Math.cos(this.pFacing);
+      dy = Math.sin(this.pFacing);
+    }
+    const len = Math.hypot(dx, dy) || 1;
+    this.dashDirX = dx / len;
+    this.dashDirY = dy / len;
+    if (Math.abs(this.dashDirX) > 0.08) {
+      this.pFlipX = this.dashDirX < 0;
+    }
+
+    this.dashTimer = 0.22;
+    this.dashGhostTimer = 0;
+    this.dashCooldown = this.getDashMaxCooldown();
+    this.invulnTimer = Math.max(this.invulnTimer, 0.36);
+
+    soundEngine.playDash();
+    const hero = HEROES[this.save.selectedHero];
+    this.shockwaves.push({
+      x: this.px,
+      y: this.py + 10,
+      radius: 8,
+      maxRadius: 42,
+      life: 0.24,
+      maxLife: 0.24,
+      color: hero.accentColor,
+      lineWidth: 3.5,
+    });
+    for (let i = 0; i < 10; i++) {
+      const a = Math.atan2(-this.dashDirY, -this.dashDirX) + (Math.random() - 0.5) * 1.1;
+      const spd = 65 + Math.random() * 110;
+      this.particles.push({
+        x: this.px,
+        y: this.py + 14,
+        vx: Math.cos(a) * spd,
+        vy: Math.sin(a) * spd,
+        size: 3 + Math.random() * 3,
+        life: 0.32,
+        maxLife: 0.32,
+        color: i % 2 === 0 ? '#cbd5e1' : hero.accentColor,
+      });
+    }
+    this.spawnFloatingText(this.px, this.py - 28, '회피!', hero.accentColor, 0.95);
+    this.emitHud();
+  }
+
   public triggerUltimate(): void {
-    if (this.ultCharge < 100 || this.paused || this.waitingForSkill || this.finished) return;
+    if (
+      this.ultCharge < 100 ||
+      this.paused ||
+      this.waitingForSkill ||
+      this.finished ||
+      this.transitionTimer > 0
+    ) {
+      return;
+    }
     this.ultCharge = 0;
+    this.pAttackAnim = 0.35;
     soundEngine.playUltimate();
     this.addShake(0.45, 11);
     this.shockwaves.push({
       x: this.px,
       y: this.py,
       radius: 24,
-      maxRadius: 340,
+      maxRadius: 360,
       life: 0.55,
       maxLife: 0.55,
       color: '#fbbf24',
@@ -329,7 +461,7 @@ export class SurvivalGameEngine {
       x: this.px,
       y: this.py,
       radius: 10,
-      maxRadius: 270,
+      maxRadius: 280,
       life: 0.45,
       maxLife: 0.45,
       color: '#38bdf8',
@@ -341,22 +473,28 @@ export class SurvivalGameEngine {
       const dx = enemy.x - this.px;
       const dy = enemy.y - this.py;
       const dist = Math.hypot(dx, dy);
-      if (dist <= 350) {
+      if (dist <= 360) {
         this.damageEnemy(enemy, ultDamage, true, '#fde047');
         const push = enemy.kind === 'boss' ? 45 : 150;
         if (dist > 1) {
-          enemy.x += (dx / dist) * push;
-          enemy.y += (dy / dist) * push;
+          const pushed = resolveWorldCollision(
+            this.world,
+            enemy.x + (dx / dist) * push,
+            enemy.y + (dy / dist) * push,
+            enemy.radius,
+          );
+          enemy.x = pushed.x;
+          enemy.y = pushed.y;
         }
       }
     }
 
-    // Clear enemy projectiles nearby
-    this.projectiles = this.projectiles.filter((p) => !p.fromEnemy || Math.hypot(p.x - this.px, p.y - this.py) > 360);
-    // Heal 15% HP
+    this.projectiles = this.projectiles.filter(
+      (p) => !p.fromEnemy || Math.hypot(p.x - this.px, p.y - this.py) > 370,
+    );
     const heal = Math.round(this.maxHp * 0.15);
     this.hp = Math.min(this.maxHp, this.hp + heal);
-    this.spawnFloatingText(this.px, this.py - 28, `성광 심판! +${heal}`, '#fde047', 1.25);
+    this.spawnFloatingText(this.px, this.py - 32, `성광 심판! +${heal}`, '#fde047', 1.25);
 
     for (let i = 0; i < 36; i++) {
       const a = (i / 36) * Math.PI * 2;
@@ -386,7 +524,7 @@ export class SurvivalGameEngine {
       this.maxHp += bonus;
       const heal = Math.round(this.maxHp * 0.35);
       this.hp = Math.min(this.maxHp, this.hp + heal);
-      this.spawnFloatingText(this.px, this.py - 26, `+${heal} HP`, '#4ade80', 1.15);
+      this.spawnFloatingText(this.px, this.py - 28, `+${heal} HP`, '#4ade80', 1.15);
     }
 
     soundEngine.playClick();
@@ -421,7 +559,7 @@ export class SurvivalGameEngine {
   }
 
   private getPickupRadius(): number {
-    return 86 * (1 + (this.skills.magnet ?? 0) * 0.42);
+    return 90 * (1 + (this.skills.magnet ?? 0) * 0.42);
   }
 
   private getExpMultiplier(): number {
@@ -439,7 +577,7 @@ export class SurvivalGameEngine {
     return { amount: Math.max(1, amount), isCrit };
   }
 
-  private showBanner(text: string, duration = 2.4): void {
+  private showBanner(text: string, duration = 2.5): void {
     this.bannerText = text;
     this.bannerTimer = duration;
   }
@@ -453,13 +591,15 @@ export class SurvivalGameEngine {
     this.animTime += dt;
     this.elapsedSeconds += dt;
     if (this.invulnTimer > 0) this.invulnTimer -= dt;
+    if (this.dashCooldown > 0) this.dashCooldown = Math.max(0, this.dashCooldown - dt);
+    if (this.pAttackAnim > 0) this.pAttackAnim = Math.max(0, this.pAttackAnim - dt);
     if (this.shakeTime > 0) this.shakeTime = Math.max(0, this.shakeTime - dt);
     if (this.bannerTimer > 0) {
       this.bannerTimer -= dt;
       if (this.bannerTimer <= 0) this.bannerText = null;
     }
 
-    // 1. Player movement (manual input overrides auto-pilot)
+    // 1. Player movement & Dash
     let moveX = this.inputX;
     let moveY = this.inputY;
     if (Math.hypot(moveX, moveY) < 0.05 && this.autoMode) {
@@ -469,79 +609,176 @@ export class SurvivalGameEngine {
       if (this.ultCharge >= 100 && this.enemies.length >= 6) {
         this.triggerUltimate();
       }
+      if (ai.shouldDash && this.dashCooldown <= 0) {
+        this.pFacing = Math.atan2(moveY, moveX);
+        this.triggerDash();
+      }
     }
 
-    const moveSpeed = this.getMoveSpeed();
-    if (Math.hypot(moveX, moveY) > 0.02) {
-      this.px += moveX * moveSpeed * dt;
-      this.py += moveY * moveSpeed * dt;
-      this.pFacing = Math.atan2(moveY, moveX);
-      if (Math.abs(moveX) > 0.08) {
-        this.pFlipX = moveX < 0;
+    if (this.dashTimer > 0) {
+      this.dashTimer = Math.max(0, this.dashTimer - dt);
+      const dashSpeed = 620;
+      const nextPos = resolveWorldCollision(
+        this.world,
+        this.px + this.dashDirX * dashSpeed * dt,
+        this.py + this.dashDirY * dashSpeed * dt,
+        18,
+      );
+      this.px = nextPos.x;
+      this.py = nextPos.y;
+      this.pLean = this.dashDirX * 0.24;
+
+      this.dashGhostTimer -= dt;
+      if (this.dashGhostTimer <= 0) {
+        this.dashGhostTimer = 0.042;
+        this.afterimages.push({
+          x: this.px,
+          y: this.py,
+          flipX: this.pFlipX,
+          spriteKey: `hero_${this.save.selectedHero}` as SpriteKey,
+          life: 0.26,
+          maxLife: 0.26,
+          color: HEROES[this.save.selectedHero].accentColor,
+        });
       }
-      this.pWalkTime += dt * 11;
     } else {
-      this.pWalkTime = 0;
-    }
+      const moveSpeed = this.getMoveSpeed();
+      if (Math.hypot(moveX, moveY) > 0.02) {
+        const nextPos = resolveWorldCollision(
+          this.world,
+          this.px + moveX * moveSpeed * dt,
+          this.py + moveY * moveSpeed * dt,
+          18,
+        );
+        this.px = nextPos.x;
+        this.py = nextPos.y;
+        this.pFacing = Math.atan2(moveY, moveX);
+        if (Math.abs(moveX) > 0.08) {
+          this.pFlipX = moveX < 0;
+        }
+        this.pWalkTime += dt * 13;
+        this.pLean += (moveX * 0.11 - this.pLean) * Math.min(1, dt * 12);
 
-    // Clamp inside bastion arena circle
-    const distFromCenter = Math.hypot(this.px, this.py);
-    const maxPlayerDist = ARENA_RADIUS - 28;
-    if (distFromCenter > maxPlayerDist) {
-      this.px = (this.px / distFromCenter) * maxPlayerDist;
-      this.py = (this.py / distFromCenter) * maxPlayerDist;
-    }
-
-    // Push player softly around decorative pillars
-    for (const pillar of this.pillars) {
-      const dx = this.px - pillar.x;
-      const dy = this.py - pillar.y;
-      const d = Math.hypot(dx, dy);
-      const minD = pillar.radius + 18;
-      if (d < minD && d > 0.01) {
-        this.px = pillar.x + (dx / d) * minD;
-        this.py = pillar.y + (dy / d) * minD;
+        // Footstep dust puffs synced to walking stride
+        this.pStepDustTimer -= dt;
+        if (this.pStepDustTimer <= 0) {
+          this.pStepDustTimer = 0.22;
+          this.particles.push({
+            x: this.px + (Math.random() - 0.5) * 12,
+            y: this.py + 20,
+            vx: -moveX * 22 + (Math.random() - 0.5) * 16,
+            vy: -moveY * 14 - 8,
+            size: 2.5 + Math.random() * 2,
+            life: 0.28,
+            maxLife: 0.28,
+            color: 'rgba(203, 213, 225, 0.55)',
+          });
+        }
+      } else {
+        this.pWalkTime = 0;
+        this.pLean *= Math.max(0, 1 - dt * 10);
       }
     }
 
-    // 2. Wave progression & enemy spawning
+    // 2. Check Dungeon Portal entry
+    if (this.portalActive) {
+      const distToPortal = Math.hypot(
+        this.px - this.world.config.portalX,
+        this.py - this.world.config.portalY,
+      );
+      if (distToPortal < 58) {
+        this.enterNextDungeon();
+        return;
+      }
+    }
+
+    // 3. Wave progression & enemy spawning
     this.updateWaveAndSpawning(dt);
 
-    // 3. Auto-attack weapons
+    // 4. Auto-attack weapons
     this.updateWeapons(dt);
 
-    // 4. Update projectiles
+    // 5. Update projectiles
     this.updateProjectiles(dt);
 
-    // 5. Update enemies
+    // 6. Update enemies
     this.updateEnemies(dt);
 
-    // 6. Update pickups
+    // 7. Update pickups
     this.updatePickups(dt);
 
-    // 7. Update visual effects
+    // 8. Update visual effects
     this.updateEffects(dt);
 
-    // 8. Periodic HUD sync
+    // 9. Periodic HUD sync
     this.hudSyncTimer += dt;
-    if (this.hudSyncTimer >= 0.09) {
+    if (this.hudSyncTimer >= 0.08) {
       this.hudSyncTimer = 0;
       this.emitHud();
     }
   }
 
-  private computeAutoMoveVector(): { x: number; y: number } {
+  private enterNextDungeon(): void {
+    const nextStage = Math.min(3, this.stage + 1) as 1 | 2 | 3;
+    this.stage = nextStage;
+    this.world = createDungeonWorld(nextStage);
+    this.portalActive = false;
+
+    this.wave = this.world.config.startWave;
+    this.waveTimer = 0;
+    this.px = 0;
+    this.py = 260;
+    this.enemies = [];
+    this.projectiles = [];
+    this.pickups = [];
+    this.afterimages = [];
+    this.shockwaves = [];
+
+    // Heal 35% HP on entering a new dungeon
+    const heal = Math.round(this.maxHp * 0.35);
+    this.hp = Math.min(this.maxHp, this.hp + heal);
+
+    soundEngine.playPortalWarp();
+    this.transitionTimer = 2.0;
+    this.transitionInfo = {
+      stage: nextStage,
+      name: this.world.config.name,
+      subtitle: `${this.world.config.subtitle} (체력 +${heal} 회복)`,
+    };
+    this.showBanner(`${nextStage}막 · ${this.world.config.name} 진입!`, 2.8);
+
+    // Spawn initial vanguard in new dungeon
+    for (let i = 0; i < 6; i++) {
+      this.spawnEnemy(this.pickEnemyKindForWave(this.wave));
+    }
+    this.emitHud();
+  }
+
+  private computeAutoMoveVector(): { x: number; y: number; shouldDash: boolean } {
     let fx = 0;
     let fy = 0;
+    let shouldDash = false;
+
+    // If dungeon portal is open and no pickups right beside us, head straight to the portal!
+    if (this.portalActive) {
+      const pdx = this.world.config.portalX - this.px;
+      const pdy = this.world.config.portalY - this.py;
+      const pdist = Math.hypot(pdx, pdy) || 1;
+      fx += (pdx / pdist) * 2.4;
+      fy += (pdy / pdist) * 2.4;
+      if (pdist > 280) shouldDash = true;
+    }
 
     // Repel from nearby enemies
+    let closeEnemies = 0;
     for (const enemy of this.enemies) {
       const dx = this.px - enemy.x;
       const dy = this.py - enemy.y;
       const dist = Math.hypot(dx, dy);
-      const dangerDist = enemy.kind === 'boss' ? 210 : 145;
+      const dangerDist = enemy.kind === 'boss' ? 230 : 155;
+      if (dist < 78) closeEnemies++;
       if (dist < dangerDist && dist > 0.1) {
-        const weight = ((dangerDist - dist) / dangerDist) * (enemy.kind === 'boss' ? 2.6 : 1.5);
+        const weight = ((dangerDist - dist) / dangerDist) * (enemy.kind === 'boss' ? 2.8 : 1.6);
         fx += (dx / dist) * weight;
         fy += (dy / dist) * weight;
       }
@@ -549,12 +786,14 @@ export class SurvivalGameEngine {
         const sdx = this.px - enemy.slamTelegraph.x;
         const sdy = this.py - enemy.slamTelegraph.y;
         const sd = Math.hypot(sdx, sdy);
-        if (sd < enemy.slamTelegraph.radius + 40 && sd > 0.1) {
-          fx += (sdx / sd) * 3.5;
-          fy += (sdy / sd) * 3.5;
+        if (sd < enemy.slamTelegraph.radius + 45 && sd > 0.1) {
+          fx += (sdx / sd) * 4.0;
+          fy += (sdy / sd) * 4.0;
+          shouldDash = true;
         }
       }
     }
+    if (closeEnemies >= 3) shouldDash = true;
 
     // Dodge enemy projectiles
     for (const p of this.projectiles) {
@@ -562,66 +801,90 @@ export class SurvivalGameEngine {
       const dx = this.px - p.x;
       const dy = this.py - p.y;
       const dist = Math.hypot(dx, dy);
-      if (dist < 110 && dist > 0.1) {
-        fx += (dx / dist) * 2.2;
-        fy += (dy / dist) * 2.2;
+      if (dist < 115 && dist > 0.1) {
+        fx += (dx / dist) * 2.4;
+        fy += (dy / dist) * 2.4;
       }
     }
 
-    // Attract gently to nearest pickup if safe
-    let bestPickup: Pickup | null = null;
-    let bestDist = 340;
-    for (const pk of this.pickups) {
-      const d = Math.hypot(pk.x - this.px, pk.y - this.py);
-      const priorityBias = pk.kind === 'heal' || pk.kind === 'magnet' || pk.kind === 'smite' ? 0.55 : 1;
-      if (d * priorityBias < bestDist) {
-        bestDist = d * priorityBias;
-        bestPickup = pk;
-      }
-    }
-    if (bestPickup) {
-      const dx = bestPickup.x - this.px;
-      const dy = bestPickup.y - this.py;
-      const d = Math.hypot(dx, dy);
-      if (d > 8) {
-        fx += (dx / d) * 0.9;
-        fy += (dy / d) * 0.9;
+    // Gently steer around nearby buildings
+    for (const s of this.world.structures) {
+      const dx = this.px - s.x;
+      const dy = this.py - s.y;
+      const dist = Math.hypot(dx, dy);
+      const avoidR = Math.max(s.w, s.h) * 0.55 + 48;
+      if (dist < avoidR && dist > 0.1) {
+        fx += (dx / dist) * 1.4;
+        fy += (dy / dist) * 1.4;
       }
     }
 
-    // Pull gently toward center if near outer wall
-    const centerDist = Math.hypot(this.px, this.py);
-    if (centerDist > ARENA_RADIUS * 0.65) {
-      fx -= (this.px / centerDist) * 1.4;
-      fy -= (this.py / centerDist) * 1.4;
+    // Attract to nearby pickups
+    if (!this.portalActive) {
+      let bestPickup: Pickup | null = null;
+      let bestDist = 360;
+      for (const pk of this.pickups) {
+        const d = Math.hypot(pk.x - this.px, pk.y - this.py);
+        const bias = pk.kind === 'heal' || pk.kind === 'magnet' || pk.kind === 'smite' ? 0.55 : 1;
+        if (d * bias < bestDist) {
+          bestDist = d * bias;
+          bestPickup = pk;
+        }
+      }
+      if (bestPickup) {
+        const dx = bestPickup.x - this.px;
+        const dy = bestPickup.y - this.py;
+        const d = Math.hypot(dx, dy);
+        if (d > 8) {
+          fx += (dx / d) * 0.95;
+          fy += (dy / d) * 0.95;
+        }
+      }
+
+      // Gently stay near central village/courtyard roads
+      if (Math.hypot(this.px, this.py) > this.world.config.worldHalfW * 0.68) {
+        const d = Math.hypot(this.px, this.py) || 1;
+        fx -= (this.px / d) * 1.3;
+        fy -= (this.py / d) * 1.3;
+      }
     }
 
     const mag = Math.hypot(fx, fy);
-    if (mag < 0.08) return { x: 0, y: 0 };
-    return { x: fx / mag, y: fy / mag };
+    if (mag < 0.08) return { x: 0, y: 0, shouldDash: false };
+    return { x: fx / mag, y: fy / mag, shouldDash };
   }
 
   private updateWaveAndSpawning(dt: number): void {
-    const activeBoss = this.enemies.find((e) => e.kind === 'boss');
-    const isBossWave = this.wave % 3 === 0;
+    // Pause wave advancement & spawns while waiting for player to walk through the open dungeon portal
+    if (this.portalActive) return;
 
-    if (isBossWave && !this.bossSpawnedForWave.has(this.wave) && this.waveTimer >= 4) {
+    const activeBoss = this.enemies.find((e) => e.kind === 'boss');
+    const isBossWave = BOSS_WAVES.has(this.wave);
+
+    if (isBossWave && !this.bossSpawnedForWave.has(this.wave) && this.waveTimer >= 3.5) {
       this.bossSpawnedForWave.add(this.wave);
       this.spawnBoss(this.wave);
     }
 
-    // Advance wave timer unless waiting to slay final boss on wave 15
-    if (!(this.wave === MAX_WAVES && activeBoss)) {
+    // Advance wave timer unless waiting to slay gate/final boss
+    if (!((STAGE_GATE_WAVES.has(this.wave) || this.wave === MAX_WAVES) && activeBoss)) {
       this.waveTimer += dt;
     }
 
+    // Stage Gate Boss slain -> Open Dungeon Portal!
+    if (STAGE_GATE_WAVES.has(this.wave) && this.bossSpawnedForWave.has(this.wave) && !activeBoss) {
+      this.openDungeonPortal();
+      return;
+    }
+
+    // Final Boss slain -> Victory!
+    if (this.wave >= MAX_WAVES && this.bossSpawnedForWave.has(this.wave) && !activeBoss) {
+      this.finishRun(true);
+      return;
+    }
+
     if (this.waveTimer >= WAVE_DURATION && !(isBossWave && activeBoss)) {
-      if (this.wave >= MAX_WAVES) {
-        if (!activeBoss) {
-          this.finishRun(true);
-          return;
-        }
-      } else {
+      if (!STAGE_GATE_WAVES.has(this.wave) && this.wave < MAX_WAVES) {
         this.wave += 1;
         this.waveTimer = 0;
         const bonusGold = Math.round((12 + this.wave * 5) * this.getGoldMultiplier());
@@ -631,11 +894,11 @@ export class SurvivalGameEngine {
       }
     }
 
-    // Continuous monster spawning scaled by wave
+    // Continuous monster spawning
     this.spawnTimer -= dt;
     const maxEnemies = Math.min(68, 16 + this.wave * 4);
     if (this.spawnTimer <= 0 && this.enemies.length < maxEnemies) {
-      const interval = Math.max(0.24, 1.05 - this.wave * 0.055);
+      const interval = Math.max(0.24, 1.02 - this.wave * 0.052);
       this.spawnTimer = interval;
       const batch = this.wave >= 7 ? 3 : this.wave >= 3 ? 2 : 1;
       for (let i = 0; i < batch; i++) {
@@ -644,76 +907,109 @@ export class SurvivalGameEngine {
     }
   }
 
+  private openDungeonPortal(): void {
+    this.portalActive = true;
+    const bonusGold = Math.round((60 + this.wave * 15) * this.getGoldMultiplier());
+    this.goldEarned += bonusGold;
+
+    // Disperse remaining minions cleanly into particles & magnetize all drops
+    for (const e of this.enemies) {
+      for (let i = 0; i < 6; i++) {
+        const a = Math.random() * Math.PI * 2;
+        this.particles.push({
+          x: e.x,
+          y: e.y,
+          vx: Math.cos(a) * 90,
+          vy: Math.sin(a) * 90,
+          size: 3.5,
+          life: 0.45,
+          maxLife: 0.45,
+          color: '#c084fc',
+        });
+      }
+    }
+    this.enemies = [];
+    this.projectiles = [];
+    for (const pk of this.pickups) {
+      pk.magnetized = true;
+    }
+
+    soundEngine.playPortalWarp();
+    this.addShake(0.35, 7);
+    const nextStageName = this.stage === 1 ? '2막 · 어둠의 성채 외성' : '3막 · 심연의 고룡 성소';
+    this.showBanner(`✦ 북쪽 성문에 [${nextStageName}] 포털 개방!`, 5.5);
+    this.emitHud();
+  }
+
   private pickEnemyKindForWave(wave: number): EnemyKind {
     const r = Math.random();
-    if (wave <= 1) return r < 0.8 ? 'slime' : 'goblin';
-    if (wave === 2) return r < 0.5 ? 'slime' : r < 0.82 ? 'goblin' : 'archer';
-    if (wave <= 4) {
-      if (r < 0.35) return 'slime';
-      if (r < 0.65) return 'goblin';
-      if (r < 0.86) return 'archer';
+    if (wave <= 1) return r < 0.72 ? 'slime' : 'goblin';
+    if (wave === 2) return r < 0.45 ? 'slime' : r < 0.8 ? 'goblin' : 'archer';
+    if (wave <= 5) {
+      if (r < 0.3) return 'slime';
+      if (r < 0.6) return 'goblin';
+      if (r < 0.84) return 'archer';
       return 'golem';
     }
-    if (r < 0.24) return 'slime';
-    if (r < 0.48) return 'goblin';
-    if (r < 0.68) return 'archer';
+    if (r < 0.2) return 'slime';
+    if (r < 0.44) return 'goblin';
+    if (r < 0.66) return 'archer';
     if (r < 0.84) return 'golem';
     return 'wraith';
   }
 
   private spawnEnemy(kind: EnemyKind): void {
     const angle = Math.random() * Math.PI * 2;
-    const spawnDist = Math.max(this.width, this.height) * 0.58 + 55;
-    let sx = this.px + Math.cos(angle) * spawnDist;
-    let sy = this.py + Math.sin(angle) * spawnDist;
-    const dCenter = Math.hypot(sx, sy);
-    if (dCenter > ARENA_RADIUS - 30) {
-      sx = (sx / dCenter) * (ARENA_RADIUS - 30);
-      sy = (sy / dCenter) * (ARENA_RADIUS - 30);
-    }
+    const spawnDist = Math.max(this.width, this.height) * 0.56 + 65;
+    const resolved = resolveWorldCollision(
+      this.world,
+      this.px + Math.cos(angle) * spawnDist,
+      this.py + Math.sin(angle) * spawnDist,
+      24,
+    );
 
-    const scale = 1 + (this.wave - 1) * 0.24;
+    const scale = 1 + (this.wave - 1) * 0.22;
     let radius = 15;
     let hp = 32 * scale;
     let speed = 74 + this.wave * 2;
-    let damage = 9 + this.wave * 1.4;
+    let damage = 9 + this.wave * 1.3;
     let expValue = 7;
     let goldValue = 2;
     let color = '#8b5cf6';
     let accent = '#c4b5fd';
 
     if (kind === 'goblin') {
-      radius = 13;
+      radius = 14;
       hp = 24 * scale;
       speed = 114 + this.wave * 2.4;
-      damage = 11 + this.wave * 1.5;
+      damage = 11 + this.wave * 1.4;
       expValue = 9;
       goldValue = 3;
       color = '#ef4444';
       accent = '#fca5a5';
     } else if (kind === 'archer') {
-      radius = 14;
+      radius = 15;
       hp = 30 * scale;
       speed = 76 + this.wave * 1.5;
-      damage = 12 + this.wave * 1.6;
+      damage = 12 + this.wave * 1.5;
       expValue = 12;
       goldValue = 4;
       color = '#94a3b8';
       accent = '#f97316';
     } else if (kind === 'golem') {
       radius = 23;
-      hp = 115 * scale;
+      hp = 110 * scale;
       speed = 50 + this.wave * 1.2;
-      damage = 18 + this.wave * 2.1;
+      damage = 18 + this.wave * 2.0;
       expValue = 24;
       goldValue = 8;
       color = '#475569';
       accent = '#f59e0b';
     } else if (kind === 'wraith') {
-      radius = 15;
+      radius = 16;
       hp = 48 * scale;
-      speed = 122 + this.wave * 2.6;
-      damage = 15 + this.wave * 1.9;
+      speed = 120 + this.wave * 2.4;
+      damage = 15 + this.wave * 1.8;
       expValue = 16;
       goldValue = 6;
       color = '#06b6d4';
@@ -723,8 +1019,8 @@ export class SurvivalGameEngine {
     this.enemies.push({
       id: this.nextEnemyId++,
       kind,
-      x: sx,
-      y: sy,
+      x: resolved.x,
+      y: resolved.y,
       vx: 0,
       vy: 0,
       radius,
@@ -736,10 +1032,12 @@ export class SurvivalGameEngine {
       goldValue,
       hitFlash: 0,
       slowTimer: 0,
-      attackCooldown: 1.4 + Math.random(),
+      attackCooldown: 1.5 + Math.random(),
+      chargeRatio: 0,
       slamTimer: 0,
       slamTelegraph: null,
       phaseOffset: Math.random() * Math.PI * 2,
+      stepDustTimer: Math.random() * 0.3,
       color,
       accent,
     });
@@ -747,45 +1045,49 @@ export class SurvivalGameEngine {
 
   private spawnBoss(wave: number): void {
     const angle = Math.random() * Math.PI * 2;
-    const dist = 280;
-    let sx = this.px + Math.cos(angle) * dist;
-    let sy = this.py + Math.sin(angle) * dist;
-    const dCenter = Math.hypot(sx, sy);
-    if (dCenter > ARENA_RADIUS - 60) {
-      sx = (sx / dCenter) * (ARENA_RADIUS - 60);
-      sy = (sy / dCenter) * (ARENA_RADIUS - 60);
-    }
+    const resolved = resolveWorldCollision(
+      this.world,
+      this.px + Math.cos(angle) * 290,
+      this.py + Math.sin(angle) * 290,
+      40,
+    );
 
+    const isGateBoss = STAGE_GATE_WAVES.has(wave) || wave === MAX_WAVES;
     const name = BOSS_NAMES[wave] ?? `심연의 군주 Mk.${wave}`;
-    const hp = 680 * Math.pow(1.36, wave / 3);
+    const hp = (isGateBoss ? 780 : 520) * Math.pow(1.26, wave / 3);
     this.enemies.push({
       id: this.nextEnemyId++,
       kind: 'boss',
       name,
-      x: sx,
-      y: sy,
+      x: resolved.x,
+      y: resolved.y,
       vx: 0,
       vy: 0,
       radius: 38,
       hp,
       maxHp: hp,
-      speed: 74 + wave * 1.8,
-      damage: 24 + wave * 2.5,
-      expValue: 130,
-      goldValue: 45 + wave * 12,
+      speed: 74 + wave * 1.6,
+      damage: 22 + wave * 2.2,
+      expValue: 135,
+      goldValue: 50 + wave * 12,
       hitFlash: 0,
       slowTimer: 0,
-      attackCooldown: 2.6,
+      attackCooldown: 2.8,
+      chargeRatio: 0,
       slamTimer: 4.5,
       slamTelegraph: null,
       phaseOffset: 0,
+      stepDustTimer: 0,
       color: '#be123c',
       accent: '#fbbf24',
     });
 
     soundEngine.playBossWarning();
     this.addShake(0.4, 8);
-    this.showBanner(`⚠ 보스 출현: ${name}`, 3.0);
+    this.showBanner(
+      isGateBoss ? `⚠ 관문 보스 출현: ${name}` : `⚠ 엘리트 보스 출현: ${name}`,
+      3.0,
+    );
   }
 
   private findNearestEnemies(count: number, maxRange: number): Enemy[] {
@@ -794,6 +1096,15 @@ export class SurvivalGameEngine {
       .filter((item) => item.d <= maxRange)
       .sort((a, b) => a.d - b.d);
     return scored.slice(0, count).map((item) => item.e);
+  }
+
+  private triggerHeroAttackMotion(targetAngle: number): void {
+    this.pAttackAnim = 0.22;
+    this.pAttackAngle = targetAngle;
+    // Briefly turn sprite toward target if not actively steering opposite
+    if (Math.hypot(this.inputX, this.inputY) < 0.1) {
+      this.pFlipX = Math.cos(targetAngle) < 0;
+    }
   }
 
   private updateWeapons(dt: number): void {
@@ -805,10 +1116,11 @@ export class SurvivalGameEngine {
     if (arcaneLv > 0) {
       this.arcaneTimer -= dt;
       if (this.arcaneTimer <= 0) {
-        const targets = this.findNearestEnemies(1, 460);
+        const targets = this.findNearestEnemies(1, 470);
         if (targets.length > 0) {
           const target = targets[0];
           const baseAngle = Math.atan2(target.y - this.py, target.x - this.px);
+          this.triggerHeroAttackMotion(baseAngle);
           const count = arcaneLv === 5 ? 5 : arcaneLv;
           const spread = count > 1 ? 0.14 : 0;
           const dmgBase = atk * (1 + (arcaneLv - 1) * 0.24 + (arcaneLv === 5 ? 0.35 : 0));
@@ -817,10 +1129,10 @@ export class SurvivalGameEngine {
             const offset = (i - (count - 1) / 2) * spread;
             const angle = baseAngle + offset;
             const rolled = this.rollDamage(dmgBase);
-            const speed = 500;
+            const speed = 510;
             this.projectiles.push({
-              x: this.px + Math.cos(angle) * 14,
-              y: this.py + Math.sin(angle) * 14,
+              x: this.px + Math.cos(angle) * 18,
+              y: this.py + Math.sin(angle) * 18,
               vx: Math.cos(angle) * speed,
               vy: Math.sin(angle) * speed,
               radius: arcaneLv === 5 ? 7 : 5.5,
@@ -847,17 +1159,18 @@ export class SurvivalGameEngine {
       this.fireballTimer -= dt;
       if (this.fireballTimer <= 0) {
         const count = fireLv === 5 ? 2 : 1;
-        const targets = this.findNearestEnemies(count, 480);
+        const targets = this.findNearestEnemies(count, 490);
         if (targets.length > 0) {
           const dmgBase = atk * (1.75 + (fireLv - 1) * 0.42);
           const radius = 64 * (1 + (fireLv - 1) * 0.18);
           for (const target of targets) {
             const angle = Math.atan2(target.y - this.py, target.x - this.px);
+            this.triggerHeroAttackMotion(angle);
             const rolled = this.rollDamage(dmgBase);
-            const speed = 340;
+            const speed = 350;
             this.projectiles.push({
-              x: this.px,
-              y: this.py,
+              x: this.px + Math.cos(angle) * 16,
+              y: this.py + Math.sin(angle) * 16,
               vx: Math.cos(angle) * speed,
               vy: Math.sin(angle) * speed,
               radius: fireLv === 5 ? 11 : 9,
@@ -882,11 +1195,10 @@ export class SurvivalGameEngine {
     const orbitLv = this.skills.orbit_blades ?? 0;
     if (orbitLv > 0) {
       const bladeCount = orbitLv === 5 ? 6 : orbitLv + 1;
-      const orbitRadius = orbitLv === 5 ? 92 : 76 + orbitLv * 3;
+      const orbitRadius = orbitLv === 5 ? 94 : 78 + orbitLv * 3;
       const rotSpeed = (2.6 + orbitLv * 0.42) * Math.min(1.6, atkSpd);
       this.orbitAngle += rotSpeed * dt;
 
-      // Decay per-enemy cooldowns
       for (const [eid, cd] of this.orbitHitMap.entries()) {
         if (cd - dt <= 0) this.orbitHitMap.delete(eid);
         else this.orbitHitMap.set(eid, cd - dt);
@@ -904,13 +1216,18 @@ export class SurvivalGameEngine {
             const rolled = this.rollDamage(bladeDmg);
             this.damageEnemy(enemy, rolled.amount, rolled.isCrit);
             this.orbitHitMap.set(enemy.id, 0.26);
-            // Gentle knockback
             const kx = enemy.x - this.px;
             const ky = enemy.y - this.py;
             const kd = Math.hypot(kx, ky) || 1;
             const push = enemy.kind === 'boss' ? 4 : orbitLv === 5 ? 24 : 14;
-            enemy.x += (kx / kd) * push;
-            enemy.y += (ky / kd) * push;
+            const pushed = resolveWorldCollision(
+              this.world,
+              enemy.x + (kx / kd) * push,
+              enemy.y + (ky / kd) * push,
+              enemy.radius,
+            );
+            enemy.x = pushed.x;
+            enemy.y = pushed.y;
           }
         }
       }
@@ -921,8 +1238,9 @@ export class SurvivalGameEngine {
     if (zapLv > 0) {
       this.lightningTimer -= dt;
       if (this.lightningTimer <= 0) {
-        const first = this.findNearestEnemies(1, 420)[0];
+        const first = this.findNearestEnemies(1, 430)[0];
         if (first) {
+          this.triggerHeroAttackMotion(Math.atan2(first.y - this.py, first.x - this.px));
           const bounces = zapLv === 5 ? 8 : 2 + zapLv;
           const visited = new Set<number>();
           const points: Array<{ x: number; y: number }> = [{ x: this.px, y: this.py }];
@@ -935,9 +1253,8 @@ export class SurvivalGameEngine {
             const rolled = this.rollDamage(dmgBase);
             this.damageEnemy(current, rolled.amount, rolled.isCrit, '#e879f9');
 
-            // Find next nearest unvisited enemy
             let nextEnemy: Enemy | null = null;
-            let bestD = 210;
+            let bestD = 215;
             for (const cand of this.enemies) {
               if (visited.has(cand.id) || cand.hp <= 0) continue;
               const d = Math.hypot(cand.x - current.x, cand.y - current.y);
@@ -966,7 +1283,7 @@ export class SurvivalGameEngine {
     if (frostLv > 0) {
       this.frostTimer -= dt;
       if (this.frostTimer <= 0) {
-        const maxRadius = 125 * (1 + (frostLv - 1) * 0.2);
+        const maxRadius = 128 * (1 + (frostLv - 1) * 0.2);
         const dmgBase = atk * (1.05 + (frostLv - 1) * 0.28);
         const slowDuration = 2.0 + frostLv * 0.45;
         let hitAny = false;
@@ -1008,6 +1325,25 @@ export class SurvivalGameEngine {
     }
   }
 
+  private hitsSolidBuilding(x: number, y: number, r: number): boolean {
+    for (const s of this.world.structures) {
+      if (s.kind === 'brazier' || s.kind === 'crates') continue; // Projectiles fly over low braziers/crates
+      if (s.circular) {
+        if (Math.hypot(x - s.x, y - s.y) < s.w * 0.45 + r) return true;
+      } else {
+        if (
+          x > s.x - s.w * 0.5 - r &&
+          x < s.x + s.w * 0.5 + r &&
+          y > s.y - s.h * 0.5 - r &&
+          y < s.y + s.h * 0.5 + r
+        ) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
   private updateProjectiles(dt: number): void {
     const alive: Projectile[] = [];
     for (const p of this.projectiles) {
@@ -1015,6 +1351,28 @@ export class SurvivalGameEngine {
       p.y += p.vy * dt;
       p.life -= dt;
       if (p.life <= 0) continue;
+
+      // Projectiles collide with medieval houses & castle walls
+      if (this.hitsSolidBuilding(p.x, p.y, p.radius)) {
+        if (!p.fromEnemy && p.kind === 'fireball') {
+          this.explodeFireball(p.x, p.y, p.explosionRadius, p.damage, p.isCrit);
+        } else {
+          for (let k = 0; k < 4; k++) {
+            const a = Math.random() * Math.PI * 2;
+            this.particles.push({
+              x: p.x,
+              y: p.y,
+              vx: Math.cos(a) * 65,
+              vy: Math.sin(a) * 65,
+              size: 2.2,
+              life: 0.2,
+              maxLife: 0.2,
+              color: p.color,
+            });
+          }
+        }
+        continue;
+      }
 
       if (p.fromEnemy) {
         if (Math.hypot(p.x - this.px, p.y - this.py) < p.radius + 14) {
@@ -1093,7 +1451,7 @@ export class SurvivalGameEngine {
     const color = isCrit ? '#fde047' : customColor ?? '#f8fafc';
     this.spawnFloatingText(
       enemy.x + (Math.random() - 0.5) * 16,
-      enemy.y - enemy.radius - 4,
+      enemy.y - enemy.radius - 12,
       isCrit ? `${amount}!` : `${amount}`,
       color,
       isCrit ? 1.2 : 0.92,
@@ -1123,7 +1481,6 @@ export class SurvivalGameEngine {
     this.kills += 1;
     this.ultCharge = Math.min(100, this.ultCharge + (enemy.kind === 'boss' ? 40 : 2.8));
 
-    // Death burst particles
     const burst = enemy.kind === 'boss' ? 32 : 9;
     for (let i = 0; i < burst; i++) {
       const a = Math.random() * Math.PI * 2;
@@ -1140,7 +1497,6 @@ export class SurvivalGameEngine {
       });
     }
 
-    // Drop EXP gem
     this.pickups.push({
       x: enemy.x,
       y: enemy.y,
@@ -1150,7 +1506,6 @@ export class SurvivalGameEngine {
       bobOffset: Math.random() * Math.PI * 2,
     });
 
-    // Drop Gold coin
     if (enemy.kind === 'boss' || Math.random() < 0.45) {
       const coinCount = enemy.kind === 'boss' ? 6 : 1;
       for (let i = 0; i < coinCount; i++) {
@@ -1165,26 +1520,13 @@ export class SurvivalGameEngine {
       }
     }
 
-    // Special pickups
     if (enemy.kind === 'boss') {
       this.addShake(0.45, 10);
-      this.showBanner(`보스 격파! 대량 보물 획득!`, 2.4);
-      this.pickups.push({
-        x: enemy.x + 18,
-        y: enemy.y,
-        kind: 'magnet',
-        value: 1,
-        magnetized: false,
-        bobOffset: 0,
-      });
-      this.pickups.push({
-        x: enemy.x - 18,
-        y: enemy.y,
-        kind: 'heal',
-        value: 1,
-        magnetized: false,
-        bobOffset: 1,
-      });
+      if (!STAGE_GATE_WAVES.has(this.wave)) {
+        this.showBanner(`보스 격파! 대량 보물 획득!`, 2.4);
+      }
+      this.pickups.push({ x: enemy.x + 18, y: enemy.y, kind: 'magnet', value: 1, magnetized: false, bobOffset: 0 });
+      this.pickups.push({ x: enemy.x - 18, y: enemy.y, kind: 'heal', value: 1, magnetized: false, bobOffset: 1 });
     } else {
       const roll = Math.random();
       if (roll < 0.018) {
@@ -1198,7 +1540,6 @@ export class SurvivalGameEngine {
   }
 
   private updateEnemies(dt: number): void {
-    // Remove dead
     this.enemies = this.enemies.filter((e) => e.hp > 0);
 
     for (let i = 0; i < this.enemies.length; i++) {
@@ -1211,9 +1552,7 @@ export class SurvivalGameEngine {
       const dist = Math.hypot(dx, dy) || 1;
       const slowFactor = e.slowTimer > 0 ? 0.5 : 1;
 
-      // Movement logic
-      if (e.kind === 'archer' && dist < 210 && dist > 120) {
-        // Archer pauses to shoot
+      if (e.kind === 'archer' && dist < 230 && dist > 125) {
         e.vx *= 0.85;
         e.vy *= 0.85;
       } else {
@@ -1221,8 +1560,49 @@ export class SurvivalGameEngine {
         e.vy = (dy / dist) * e.speed * slowFactor;
       }
 
-      e.x += e.vx * dt;
-      e.y += e.vy * dt;
+      // Resolve world building collision for ground enemies (wraith & dragon glide freely over low walls)
+      const nextX = e.x + e.vx * dt;
+      const nextY = e.y + e.vy * dt;
+      if (e.kind === 'wraith') {
+        e.x = Math.max(-this.world.config.worldHalfW + 36, Math.min(this.world.config.worldHalfW - 36, nextX));
+        e.y = Math.max(-this.world.config.worldHalfH + 36, Math.min(this.world.config.worldHalfH - 36, nextY));
+      } else {
+        const res = resolveWorldCollision(this.world, nextX, nextY, e.radius);
+        e.x = res.x;
+        e.y = res.y;
+      }
+
+      // Footstep dust / wraith spirit trail
+      e.stepDustTimer -= dt;
+      if (e.stepDustTimer <= 0 && Math.hypot(e.vx, e.vy) > 25) {
+        if (e.kind === 'golem' || e.kind === 'goblin') {
+          e.stepDustTimer = e.kind === 'golem' ? 0.36 : 0.28;
+          this.particles.push({
+            x: e.x + (Math.random() - 0.5) * 14,
+            y: e.y + e.radius * 0.8,
+            vx: (Math.random() - 0.5) * 18,
+            vy: -10,
+            size: e.kind === 'golem' ? 4 : 2.2,
+            life: 0.28,
+            maxLife: 0.28,
+            color: 'rgba(148, 163, 184, 0.45)',
+          });
+        } else if (e.kind === 'wraith') {
+          e.stepDustTimer = 0.14;
+          this.particles.push({
+            x: e.x + (Math.random() - 0.5) * 12,
+            y: e.y + 8,
+            vx: -e.vx * 0.15,
+            vy: -12,
+            size: 3.2,
+            life: 0.32,
+            maxLife: 0.32,
+            color: 'rgba(103, 232, 249, 0.5)',
+          });
+        } else {
+          e.stepDustTimer = 0.5;
+        }
+      }
 
       // Soft separation between enemies
       for (let j = i + 1; j < this.enemies.length; j++) {
@@ -1242,12 +1622,14 @@ export class SurvivalGameEngine {
         }
       }
 
-      // Archer ranged attack
+      // Archer bow charge + arrow fire
       if (e.kind === 'archer') {
         e.attackCooldown -= dt;
-        if (e.attackCooldown <= 0 && dist < 340) {
+        e.chargeRatio = e.attackCooldown < 0.65 && dist < 350 ? Math.min(1, (0.65 - e.attackCooldown) / 0.65) : 0;
+        if (e.attackCooldown <= 0 && dist < 350) {
           e.attackCooldown = 2.4;
-          const speed = 225;
+          e.chargeRatio = 0;
+          const speed = 230;
           this.projectiles.push({
             x: e.x,
             y: e.y,
@@ -1270,8 +1652,10 @@ export class SurvivalGameEngine {
       // Boss special attacks: radial orb volley + telegraph AoE slam
       if (e.kind === 'boss') {
         e.attackCooldown -= dt;
+        e.chargeRatio = e.attackCooldown < 0.7 ? Math.min(1, (0.7 - e.attackCooldown) / 0.7) : 0;
         if (e.attackCooldown <= 0) {
           e.attackCooldown = 3.2;
+          e.chargeRatio = 0;
           const orbs = 8;
           const base = Math.atan2(dy, dx);
           for (let k = 0; k < orbs; k++) {
@@ -1318,7 +1702,7 @@ export class SurvivalGameEngine {
           }
         } else {
           e.slamTimer -= dt;
-          if (e.slamTimer <= 0 && dist < 320) {
+          if (e.slamTimer <= 0 && dist < 340) {
             e.slamTimer = 5.0;
             e.slamTelegraph = {
               x: this.px,
@@ -1345,7 +1729,7 @@ export class SurvivalGameEngine {
     this.invulnTimer = 0.48;
     soundEngine.playPlayerHurt();
     this.addShake(0.2, 6.5);
-    this.spawnFloatingText(this.px, this.py - 24, `-${dmg}`, '#f43f5e', 1.12);
+    this.spawnFloatingText(this.px, this.py - 28, `-${dmg}`, '#f43f5e', 1.12);
 
     if (this.hp <= 0) {
       this.finishRun(false);
@@ -1366,30 +1750,30 @@ export class SurvivalGameEngine {
       }
 
       if (pk.magnetized && dist > 1) {
-        const pullSpeed = 460;
+        const pullSpeed = 480;
         pk.x += (dx / dist) * pullSpeed * dt;
         pk.y += (dy / dist) * pullSpeed * dt;
       }
 
-      if (dist < 22) {
+      if (dist < 24) {
         if (pk.kind === 'exp') {
           this.gainExp(Math.round(pk.value * this.getExpMultiplier()));
           soundEngine.playPickup('gem');
         } else if (pk.kind === 'gold') {
           this.goldEarned += pk.value;
           soundEngine.playPickup('gold');
-          this.spawnFloatingText(this.px, this.py - 20, `+${pk.value}G`, '#fbbf24', 0.88);
+          this.spawnFloatingText(this.px, this.py - 24, `+${pk.value}G`, '#fbbf24', 0.88);
         } else if (pk.kind === 'heal') {
           const heal = Math.round(this.maxHp * 0.28);
           this.hp = Math.min(this.maxHp, this.hp + heal);
           soundEngine.playPickup('special');
-          this.spawnFloatingText(this.px, this.py - 26, `+${heal} HP`, '#4ade80', 1.15);
+          this.spawnFloatingText(this.px, this.py - 30, `+${heal} HP`, '#4ade80', 1.15);
         } else if (pk.kind === 'magnet') {
           for (const other of this.pickups) {
             if (other.kind === 'exp' || other.kind === 'gold') other.magnetized = true;
           }
           soundEngine.playPickup('special');
-          this.spawnFloatingText(this.px, this.py - 28, '영혼 자석 발동!', '#818cf8', 1.15);
+          this.spawnFloatingText(this.px, this.py - 32, '영혼 자석 발동!', '#818cf8', 1.15);
           this.shockwaves.push({
             x: this.px,
             y: this.py,
@@ -1403,10 +1787,10 @@ export class SurvivalGameEngine {
         } else if (pk.kind === 'smite') {
           soundEngine.playUltimate();
           this.addShake(0.3, 8);
-          this.spawnFloatingText(this.px, this.py - 28, '천벌의 두루마리!', '#fde047', 1.18);
+          this.spawnFloatingText(this.px, this.py - 32, '천벌의 두루마리!', '#fde047', 1.18);
           const smiteDmg = this.getAttackPower() * 3.8;
           for (const e of this.enemies) {
-            if (Math.hypot(e.x - this.px, e.y - this.py) < 420) {
+            if (Math.hypot(e.x - this.px, e.y - this.py) < 440) {
               this.damageEnemy(e, smiteDmg, true, '#fde047');
             }
           }
@@ -1444,11 +1828,10 @@ export class SurvivalGameEngine {
         this.emitHud();
         this.callbacks.onLevelUpChoices(choices);
       } else {
-        // Maxed out all skills: award bonus heal + gold
         const bonus = Math.round(35 * this.getGoldMultiplier());
         this.goldEarned += bonus;
         this.hp = Math.min(this.maxHp, this.hp + Math.round(this.maxHp * 0.25));
-        this.spawnFloatingText(this.px, this.py - 26, `만렙 보상 +${bonus}G`, '#fde047', 1.15);
+        this.spawnFloatingText(this.px, this.py - 28, `만렙 보상 +${bonus}G`, '#fde047', 1.15);
       }
     }
   }
@@ -1457,7 +1840,6 @@ export class SurvivalGameEngine {
     const eligible = ALL_SKILL_IDS.filter((id) => (this.skills[id] ?? 0) < SKILLS[id].maxLevel);
     if (eligible.length === 0) return [];
 
-    // Shuffle eligible pool
     const pool = [...eligible];
     for (let i = pool.length - 1; i > 0; i--) {
       const j = Math.floor(Math.random() * (i + 1));
@@ -1492,6 +1874,11 @@ export class SurvivalGameEngine {
       p.vy *= 0.94;
       p.life -= dt;
       return p.life > 0;
+    });
+
+    this.afterimages = this.afterimages.filter((a) => {
+      a.life -= dt;
+      return a.life > 0;
     });
 
     this.floatingTexts = this.floatingTexts.filter((ft) => {
@@ -1556,10 +1943,16 @@ export class SurvivalGameEngine {
       level: this.level,
       wave: this.wave,
       waveProgress: Math.min(1, this.waveTimer / WAVE_DURATION),
+      stage: this.stage,
+      stageName: this.world.config.name,
+      portalActive: this.portalActive,
+      transition: this.transitionInfo,
       kills: this.kills,
       goldEarned: this.goldEarned,
       elapsedSeconds: Math.floor(this.elapsedSeconds),
       ultCharge: Math.floor(this.ultCharge),
+      dashCooldown: Number(this.dashCooldown.toFixed(2)),
+      dashMaxCooldown: this.getDashMaxCooldown(),
       skills: { ...this.skills },
       boss: activeBoss
         ? {
@@ -1581,10 +1974,9 @@ export class SurvivalGameEngine {
     const h = this.height;
 
     ctx.save();
-    ctx.fillStyle = '#090b13';
+    ctx.fillStyle = this.world.config.bgColor;
     ctx.fillRect(0, 0, w, h);
 
-    // Camera centered on player with shake
     let shakeX = 0;
     let shakeY = 0;
     if (this.shakeTime > 0) {
@@ -1597,13 +1989,16 @@ export class SurvivalGameEngine {
 
     ctx.translate(camX, camY);
 
-    this.drawArenaFloor(ctx, w, h);
-    this.drawPillars(ctx);
+    drawDungeonGround(ctx, this.world, this.px, this.py, w, h, this.animTime);
+    this.drawDungeonPortal(ctx);
+    drawDungeonStructures(ctx, this.world, this.px, this.py, w, h, this.animTime);
     this.drawPickups(ctx);
     this.drawBossTelegraphs(ctx);
     this.drawShockwaves(ctx);
+    this.drawAfterimages(ctx);
     this.drawEnemies(ctx);
     this.drawHero(ctx);
+    this.drawPortalGuideArrow(ctx);
     this.drawOrbitBlades(ctx);
     this.drawProjectiles(ctx);
     this.drawLightning(ctx);
@@ -1612,96 +2007,214 @@ export class SurvivalGameEngine {
 
     ctx.restore();
 
-    // Subtle dark vignette around screen edges
-    const vig = ctx.createRadialGradient(w / 2, h / 2, Math.min(w, h) * 0.34, w / 2, h / 2, Math.max(w, h) * 0.72);
+    // Dark fantasy vignette
+    const vig = ctx.createRadialGradient(
+      w / 2,
+      h / 2,
+      Math.min(w, h) * 0.36,
+      w / 2,
+      h / 2,
+      Math.max(w, h) * 0.74,
+    );
     vig.addColorStop(0, 'rgba(0,0,0,0)');
-    vig.addColorStop(1, 'rgba(4,6,12,0.58)');
+    vig.addColorStop(1, 'rgba(4,6,12,0.56)');
     ctx.fillStyle = vig;
     ctx.fillRect(0, 0, w, h);
+
+    // Compact Circular Mini-Map Radar (top-right below Wave pill)
+    this.drawMiniMap(ctx, w);
   }
 
-  private drawArenaFloor(ctx: CanvasRenderingContext2D, w: number, h: number): void {
-    const tile = 68;
-    const startX = Math.floor((this.px - w / 2) / tile) * tile - tile;
-    const endX = this.px + w / 2 + tile;
-    const startY = Math.floor((this.py - h / 2) / tile) * tile - tile;
-    const endY = this.py + h / 2 + tile;
-
-    // Dark stone grid
-    ctx.strokeStyle = 'rgba(148, 163, 184, 0.065)';
-    ctx.lineWidth = 1;
-    for (let x = startX; x <= endX; x += tile) {
-      for (let y = startY; y <= endY; y += tile) {
-        const hash = Math.abs((x * 13 + y * 37) % 19);
-        ctx.fillStyle = hash < 3 ? '#111626' : hash < 9 ? '#0d111e' : '#0b0e18';
-        ctx.fillRect(x, y, tile - 1, tile - 1);
-        ctx.strokeRect(x, y, tile, tile);
-      }
+  private drawDungeonPortal(ctx: CanvasRenderingContext2D): void {
+    const { portalX, portalY } = this.world.config;
+    if (!this.portalActive) {
+      // Dormant stone rune pad in front of the northern castle gate
+      ctx.save();
+      ctx.strokeStyle = 'rgba(148, 163, 184, 0.22)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(portalX, portalY, 44, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+      return;
     }
 
-    // Center bastion magic circle
+    // Active swirling dimensional portal!
     ctx.save();
-    ctx.strokeStyle = 'rgba(245, 158, 11, 0.16)';
-    ctx.lineWidth = 2;
+    ctx.translate(portalX, portalY);
+
+    const pulse = 1 + Math.sin(this.animTime * 6) * 0.08;
+    const outerGlow = ctx.createRadialGradient(0, 0, 12, 0, 0, 96 * pulse);
+    outerGlow.addColorStop(0, 'rgba(192, 132, 252, 0.78)');
+    outerGlow.addColorStop(0.5, 'rgba(56, 189, 248, 0.42)');
+    outerGlow.addColorStop(1, 'rgba(56, 189, 248, 0)');
+    ctx.fillStyle = outerGlow;
     ctx.beginPath();
-    ctx.arc(0, 0, 120, 0, Math.PI * 2);
+    ctx.arc(0, 0, 96 * pulse, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Rotating rune rings
+    ctx.rotate(this.animTime * 2.2);
+    ctx.strokeStyle = '#fde047';
+    ctx.lineWidth = 3.5;
+    ctx.setLineDash([16, 10]);
+    ctx.beginPath();
+    ctx.arc(0, 0, 52, 0, Math.PI * 2);
     ctx.stroke();
 
-    ctx.strokeStyle = 'rgba(56, 189, 248, 0.12)';
+    ctx.rotate(-this.animTime * 4.5);
+    ctx.strokeStyle = '#67e8f9';
+    ctx.lineWidth = 3;
     ctx.setLineDash([10, 8]);
     ctx.beginPath();
-    ctx.arc(0, 0, 160, this.animTime * 0.2, this.animTime * 0.2 + Math.PI * 2);
+    ctx.arc(0, 0, 36, 0, Math.PI * 2);
     ctx.stroke();
     ctx.setLineDash([]);
+
+    // Core vortex
+    ctx.fillStyle = '#e9d5ff';
+    ctx.beginPath();
+    ctx.arc(0, 0, 18 * pulse, 0, Math.PI * 2);
+    ctx.fill();
+
     ctx.restore();
 
-    // Arena outer barrier wall
+    // Floating Korean label above portal
     ctx.save();
-    ctx.strokeStyle = 'rgba(244, 63, 94, 0.45)';
-    ctx.lineWidth = 6;
-    ctx.beginPath();
-    ctx.arc(0, 0, ARENA_RADIUS, 0, Math.PI * 2);
-    ctx.stroke();
-
-    ctx.strokeStyle = 'rgba(251, 191, 36, 0.22)';
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.arc(0, 0, ARENA_RADIUS - 12, 0, Math.PI * 2);
-    ctx.stroke();
+    ctx.font = '900 13px "Noto Sans KR", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.strokeStyle = 'rgba(0,0,0,0.9)';
+    ctx.lineWidth = 3.5;
+    const label = '✦ 다음 던전 포털 ✦';
+    const bob = Math.sin(this.animTime * 5) * 4;
+    ctx.strokeText(label, portalX, portalY - 68 + bob);
+    ctx.fillStyle = '#fde047';
+    ctx.fillText(label, portalX, portalY - 68 + bob);
     ctx.restore();
   }
 
-  private drawPillars(ctx: CanvasRenderingContext2D): void {
-    for (const p of this.pillars) {
-      // Torch glow
-      const glow = ctx.createRadialGradient(p.x, p.y, 4, p.x, p.y, 68);
-      glow.addColorStop(0, 'rgba(251, 146, 60, 0.26)');
-      glow.addColorStop(1, 'rgba(251, 146, 60, 0)');
-      ctx.fillStyle = glow;
-      ctx.beginPath();
-      ctx.arc(p.x, p.y, 68, 0, Math.PI * 2);
-      ctx.fill();
+  private drawPortalGuideArrow(ctx: CanvasRenderingContext2D): void {
+    if (!this.portalActive) return;
+    const dx = this.world.config.portalX - this.px;
+    const dy = this.world.config.portalY - this.py;
+    const dist = Math.hypot(dx, dy);
+    if (dist < 130) return;
 
-      // Stone base
-      ctx.fillStyle = '#1e293b';
-      ctx.strokeStyle = '#475569';
-      ctx.lineWidth = 2.5;
-      ctx.beginPath();
-      ctx.arc(p.x, p.y, p.radius, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
+    const angle = Math.atan2(dy, dx);
+    const orbit = 64;
+    const ax = this.px + Math.cos(angle) * orbit;
+    const ay = this.py + Math.sin(angle) * orbit;
 
-      // Flickering flame core
-      const flicker = 6 + Math.sin(this.animTime * 11 + p.x) * 1.8;
-      ctx.fillStyle = '#fb923c';
+    ctx.save();
+    ctx.translate(ax, ay);
+    ctx.rotate(angle);
+    ctx.fillStyle = '#fde047';
+    ctx.strokeStyle = '#0f172a';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(14, 0);
+    ctx.lineTo(-8, -9);
+    ctx.lineTo(-4, 0);
+    ctx.lineTo(-8, 9);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+
+    const meters = Math.max(1, Math.round(dist / 36));
+    ctx.save();
+    ctx.font = '800 11px "Noto Sans KR", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.strokeStyle = 'rgba(0,0,0,0.85)';
+    ctx.lineWidth = 3;
+    const tx = this.px + Math.cos(angle) * (orbit + 22);
+    const ty = this.py + Math.sin(angle) * (orbit + 22);
+    ctx.strokeText(`포털 ${meters}m`, tx, ty);
+    ctx.fillStyle = '#fde047';
+    ctx.fillText(`포털 ${meters}m`, tx, ty);
+    ctx.restore();
+  }
+
+  private drawMiniMap(ctx: CanvasRenderingContext2D, viewW: number): void {
+    const r = 42;
+    const cx = viewW - r - 14;
+    const cy = 96 + r;
+    const scale = (r - 4) / this.world.config.worldHalfW;
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(8, 11, 20, 0.78)';
+    ctx.fill();
+    ctx.clip();
+
+    // Roads on minimap
+    ctx.fillStyle = 'rgba(148, 163, 184, 0.2)';
+    ctx.fillRect(cx - 3, cy - r, 6, r * 2);
+    ctx.fillRect(cx - r, cy - 3, r * 2, 6);
+
+    // Buildings & Towers on minimap
+    for (const s of this.world.structures) {
+      if (s.kind === 'brazier' || s.kind === 'crates') continue;
+      const mx = cx + s.x * scale;
+      const my = cy + s.y * scale;
+      ctx.fillStyle =
+        s.kind === 'tree'
+          ? 'rgba(34, 197, 94, 0.45)'
+          : s.kind === 'house'
+            ? 'rgba(217, 119, 6, 0.58)'
+            : 'rgba(148, 163, 184, 0.6)';
+      const mw = Math.max(2.5, s.w * scale);
+      const mh = Math.max(2.5, s.h * scale);
+      ctx.fillRect(mx - mw / 2, my - mh / 2, mw, mh);
+    }
+
+    // Enemies on minimap
+    for (const e of this.enemies) {
+      const mx = cx + e.x * scale;
+      const my = cy + e.y * scale;
+      ctx.fillStyle = e.kind === 'boss' ? '#fde047' : '#fb7185';
       ctx.beginPath();
-      ctx.arc(p.x, p.y, flicker, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = '#fef08a';
-      ctx.beginPath();
-      ctx.arc(p.x, p.y, flicker * 0.5, 0, Math.PI * 2);
+      ctx.arc(mx, my, e.kind === 'boss' ? 3.5 : 1.5, 0, Math.PI * 2);
       ctx.fill();
     }
+
+    // Active portal beacon on minimap
+    if (this.portalActive) {
+      const px = cx + this.world.config.portalX * scale;
+      const py = cy + this.world.config.portalY * scale;
+      const pr = 4 + Math.sin(this.animTime * 8) * 1.5;
+      ctx.fillStyle = '#c084fc';
+      ctx.beginPath();
+      ctx.arc(px, py, pr, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#fde047';
+      ctx.beginPath();
+      ctx.arc(px, py, 2.2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Hero dot on minimap
+    const hx = cx + this.px * scale;
+    const hy = cy + this.py * scale;
+    ctx.fillStyle = '#38bdf8';
+    ctx.beginPath();
+    ctx.arc(hx, hy, 3.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    ctx.restore();
+
+    // Minimap crisp circular rim
+    ctx.save();
+    ctx.strokeStyle = this.portalActive ? 'rgba(250, 204, 21, 0.75)' : 'rgba(255, 255, 255, 0.22)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
   }
 
   private drawPickups(ctx: CanvasRenderingContext2D): void {
@@ -1778,7 +2291,6 @@ export class SurvivalGameEngine {
       ctx.fill();
       ctx.stroke();
 
-      // Inner expanding fill indicator
       ctx.fillStyle = 'rgba(244, 63, 94, 0.28)';
       ctx.beginPath();
       ctx.arc(t.x, t.y, t.radius * pct, 0, Math.PI * 2);
@@ -1787,21 +2299,66 @@ export class SurvivalGameEngine {
     }
   }
 
+  private drawAfterimages(ctx: CanvasRenderingContext2D): void {
+    for (const a of this.afterimages) {
+      const sprite = spriteBank.get(a.spriteKey);
+      if (!sprite) continue;
+      const alpha = (a.life / a.maxLife) * 0.45;
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.translate(a.x, a.y - 4);
+      ctx.scale(a.flipX ? -1 : 1, 1);
+      ctx.drawImage(sprite.flashCanvas ?? sprite.image, -34, -34, 68, 68);
+      ctx.restore();
+    }
+  }
+
+  private drawAnimatedFeet(
+    ctx: CanvasRenderingContext2D,
+    x: number,
+    y: number,
+    phase: number,
+    strideX: number,
+    liftY: number,
+    footRadius: number,
+    color: string,
+  ): void {
+    const leftLift = Math.max(0, Math.sin(phase)) * liftY;
+    const rightLift = Math.max(0, -Math.sin(phase)) * liftY;
+    const leftOffsetX = Math.cos(phase) * strideX;
+    const rightOffsetX = -Math.cos(phase) * strideX;
+
+    ctx.fillStyle = color;
+    ctx.strokeStyle = '#0f172a';
+    ctx.lineWidth = 1.8;
+
+    ctx.beginPath();
+    ctx.ellipse(x - footRadius * 1.15 + leftOffsetX, y - leftLift, footRadius * 1.15, footRadius * 0.72, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.ellipse(x + footRadius * 1.15 + rightOffsetX, y - rightLift, footRadius * 1.15, footRadius * 0.72, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+  }
+
   private drawEnemies(ctx: CanvasRenderingContext2D): void {
-    // Y-sort enemies so lower characters naturally overlap higher ones in 3/4 view
     const sorted = [...this.enemies].sort((a, b) => a.y - b.y);
 
     for (const e of sorted) {
       const isFlash = e.hitFlash > 0;
       const isSlowed = e.slowTimer > 0;
+      const speedMag = Math.hypot(e.vx, e.vy);
+      const isWalking = speedMag > 16;
 
       // Ground shadow
       ctx.fillStyle = 'rgba(0,0,0,0.46)';
       ctx.beginPath();
       ctx.ellipse(
         e.x,
-        e.y + e.radius * 0.85,
-        e.radius * (e.kind === 'boss' ? 1.05 : 0.95),
+        e.y + e.radius * 0.88,
+        e.radius * (e.kind === 'boss' ? 1.08 : 0.96),
         e.radius * 0.38,
         0,
         0,
@@ -1809,9 +2366,9 @@ export class SurvivalGameEngine {
       );
       ctx.fill();
 
-      // Boss pulsing crimson aura
+      // Boss pulsing crimson aura + wingbeat gust rings
       if (e.kind === 'boss') {
-        const pulse = 1.6 + Math.sin(this.animTime * 4) * 0.12;
+        const pulse = 1.6 + Math.sin(this.animTime * 4) * 0.14;
         const aura = ctx.createRadialGradient(e.x, e.y, e.radius * 0.4, e.x, e.y, e.radius * pulse);
         aura.addColorStop(0, 'rgba(244, 63, 94, 0.42)');
         aura.addColorStop(1, 'rgba(244, 63, 94, 0)');
@@ -1821,7 +2378,22 @@ export class SurvivalGameEngine {
         ctx.fill();
       }
 
-      // Frost slowed indicator ring
+      // Animated stepping feet under walking bipedal monsters
+      if (isWalking && (e.kind === 'goblin' || e.kind === 'archer' || e.kind === 'golem')) {
+        const strideFreq = e.kind === 'goblin' ? 14 : e.kind === 'golem' ? 7.5 : 10;
+        const footColor = e.kind === 'golem' ? '#334155' : e.kind === 'goblin' ? '#991b1b' : '#cbd5e1';
+        this.drawAnimatedFeet(
+          ctx,
+          e.x,
+          e.y + e.radius * 0.82,
+          this.animTime * strideFreq + e.phaseOffset,
+          e.kind === 'golem' ? 6 : 5,
+          e.kind === 'golem' ? 4 : 5,
+          e.kind === 'golem' ? 6 : 3.8,
+          footColor,
+        );
+      }
+
       if (isSlowed) {
         ctx.strokeStyle = 'rgba(103, 232, 249, 0.72)';
         ctx.lineWidth = 2;
@@ -1834,31 +2406,36 @@ export class SurvivalGameEngine {
       const sprite = spriteBank.get(spriteKey);
 
       ctx.save();
-      // Character-specific animation feel
       let bobY = 0;
       let scaleX = 1;
       let scaleY = 1;
       let tilt = 0;
 
       if (e.kind === 'slime') {
-        const s = Math.sin(this.animTime * 7.5 + e.phaseOffset);
-        scaleX = 1 + s * 0.09;
-        scaleY = 1 - s * 0.09;
-        bobY = -Math.max(0, -s) * 4;
+        const s = Math.sin(this.animTime * 8 + e.phaseOffset);
+        scaleX = 1 + s * 0.13;
+        scaleY = 1 - s * 0.12;
+        bobY = -Math.max(0, -s) * 8;
       } else if (e.kind === 'wraith') {
-        bobY = Math.sin(this.animTime * 4.5 + e.phaseOffset) * 5 - 3;
+        bobY = Math.sin(this.animTime * 4.8 + e.phaseOffset) * 6 - 4;
+        tilt = Math.sin(this.animTime * 3 + e.phaseOffset) * 0.08;
       } else if (e.kind === 'boss') {
-        const breath = Math.sin(this.animTime * 3.8);
-        scaleX = 1 + breath * 0.03;
-        scaleY = 1 - breath * 0.025;
-        bobY = breath * 3;
+        const wingBeat = Math.sin(this.animTime * 5.2);
+        scaleX = 1 + wingBeat * 0.045;
+        scaleY = 1 - wingBeat * 0.035;
+        bobY = wingBeat * 5 - (e.slamTelegraph ? 6 : 0);
       } else {
-        const step = Math.sin(this.animTime * 10 + e.phaseOffset);
-        bobY = -Math.abs(step) * 3.5;
-        tilt = step * 0.06;
+        const freq = e.kind === 'goblin' ? 14 : e.kind === 'golem' ? 7.5 : 10;
+        const step = Math.sin(this.animTime * freq + e.phaseOffset);
+        bobY = isWalking ? -Math.abs(step) * (e.kind === 'goblin' ? 6 : 4) : Math.sin(this.animTime * 4 + e.phaseOffset) * 1.2;
+        tilt = isWalking ? step * (e.kind === 'golem' ? 0.09 : 0.11) : 0;
+        // Archer pulls back slightly while charging bow
+        if (e.kind === 'archer' && e.chargeRatio > 0) {
+          tilt = -e.chargeRatio * 0.12;
+          scaleX = 1 - e.chargeRatio * 0.06;
+        }
       }
 
-      // Face toward player (original sprites face right except boss dragon faces left)
       const playerIsLeft = this.px < e.x;
       const flipX = e.kind === 'boss' ? !playerIsLeft : playerIsLeft;
 
@@ -1869,24 +2446,23 @@ export class SurvivalGameEngine {
       if (sprite) {
         const drawSize =
           e.kind === 'boss'
-            ? 136
+            ? 140
             : e.kind === 'golem'
-              ? 78
+              ? 80
               : e.kind === 'archer' || e.kind === 'wraith'
-                ? 60
+                ? 62
                 : e.kind === 'goblin'
-                  ? 54
+                  ? 55
                   : 48;
         const half = drawSize / 2;
-        ctx.drawImage(sprite.image, -half, -half - drawSize * 0.06, drawSize, drawSize);
+        ctx.drawImage(sprite.image, -half, -half - drawSize * 0.08, drawSize, drawSize);
 
         if (isFlash && sprite.flashCanvas) {
           ctx.globalAlpha = 0.78;
-          ctx.drawImage(sprite.flashCanvas, -half, -half - drawSize * 0.06, drawSize, drawSize);
+          ctx.drawImage(sprite.flashCanvas, -half, -half - drawSize * 0.08, drawSize, drawSize);
           ctx.globalAlpha = 1;
         }
       } else {
-        // Fallback silhouette while image loads
         ctx.fillStyle = isFlash ? '#ffffff' : isSlowed ? '#38bdf8' : e.color;
         ctx.beginPath();
         ctx.arc(0, 0, e.radius, 0, Math.PI * 2);
@@ -1895,11 +2471,24 @@ export class SurvivalGameEngine {
 
       ctx.restore();
 
-      // Mini HP bar for damaged non-boss enemies
+      // Archer bow-draw fiery glint / Boss fire breath charge glint
+      if (e.chargeRatio > 0.05) {
+        const dir = Math.atan2(this.py - e.y, this.px - e.x);
+        const gx = e.x + Math.cos(dir) * (e.radius * 0.85);
+        const gy = e.y + Math.sin(dir) * (e.radius * 0.85) - 4;
+        ctx.save();
+        ctx.fillStyle = e.kind === 'boss' ? '#f43f5e' : '#fb923c';
+        ctx.globalAlpha = 0.55 + e.chargeRatio * 0.45;
+        ctx.beginPath();
+        ctx.arc(gx, gy, 3 + e.chargeRatio * (e.kind === 'boss' ? 11 : 6), 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+
       if (e.kind !== 'boss' && e.hp < e.maxHp) {
         const bw = Math.max(28, e.radius * 1.9);
         const bx = e.x - bw / 2;
-        const by = e.y - e.radius - 18;
+        const by = e.y - e.radius - 20;
         ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
         ctx.fillRect(bx, by, bw, 4);
         ctx.fillStyle = '#f43f5e';
@@ -1910,47 +2499,75 @@ export class SurvivalGameEngine {
 
   private drawHero(ctx: CanvasRenderingContext2D): void {
     const hero = HEROES[this.save.selectedHero];
-    const blink = this.invulnTimer > 0 && Math.floor(this.invulnTimer * 18) % 2 === 0;
+    const blink = this.invulnTimer > 0 && this.dashTimer <= 0 && Math.floor(this.invulnTimer * 18) % 2 === 0;
+    const isMoving = this.pWalkTime > 0 && this.dashTimer <= 0;
 
-    // Subtle magnet pickup indicator ring
+    // Subtle magnet pickup ring
     ctx.strokeStyle = 'rgba(129, 140, 248, 0.14)';
     ctx.lineWidth = 1.2;
     ctx.beginPath();
     ctx.arc(this.px, this.py, this.getPickupRadius(), 0, Math.PI * 2);
     ctx.stroke();
 
-    // Hero glowing ground aura
-    const glow = ctx.createRadialGradient(this.px, this.py, 4, this.px, this.py, 46);
-    glow.addColorStop(0, `${hero.accentColor}44`);
+    // Hero glow aura
+    const glow = ctx.createRadialGradient(this.px, this.py, 4, this.px, this.py, 48);
+    glow.addColorStop(0, `${hero.accentColor}48`);
     glow.addColorStop(1, 'rgba(0,0,0,0)');
     ctx.fillStyle = glow;
     ctx.beginPath();
-    ctx.arc(this.px, this.py, 46, 0, Math.PI * 2);
+    ctx.arc(this.px, this.py, 48, 0, Math.PI * 2);
     ctx.fill();
 
     // Ground shadow
     ctx.fillStyle = 'rgba(0,0,0,0.52)';
     ctx.beginPath();
-    ctx.ellipse(this.px, this.py + 21, 20, 8, 0, 0, Math.PI * 2);
+    ctx.ellipse(this.px, this.py + 22, 20, 8, 0, 0, Math.PI * 2);
     ctx.fill();
+
+    // Animated stepping armored boots while walking!
+    if (isMoving) {
+      const bootColor =
+        this.save.selectedHero === 'knight'
+          ? '#334155'
+          : this.save.selectedHero === 'pyromancer'
+            ? '#7f1d1d'
+            : '#312e81';
+      this.drawAnimatedFeet(ctx, this.px, this.py + 20, this.pWalkTime, 6.5, 5.5, 4.4, bootColor);
+    }
 
     const spriteKey = `hero_${this.save.selectedHero}` as SpriteKey;
     const sprite = spriteBank.get(spriteKey);
 
     ctx.save();
-    const isMoving = this.pWalkTime > 0;
-    const bobY = isMoving
-      ? -Math.abs(Math.sin(this.pWalkTime)) * 4.5
-      : Math.sin(this.animTime * 3.6) * 1.6;
-    const tilt = isMoving ? Math.sin(this.pWalkTime) * 0.065 : 0;
-    const breathScale = isMoving ? 1 : 1 + Math.sin(this.animTime * 3.6) * 0.025;
+    const strideSin = Math.sin(this.pWalkTime);
+    const bobY =
+      this.dashTimer > 0
+        ? -6
+        : isMoving
+          ? -Math.abs(strideSin) * 6.5
+          : Math.sin(this.animTime * 3.8) * 1.8;
 
-    ctx.translate(this.px, this.py + bobY - 4);
-    if (tilt !== 0) ctx.rotate(tilt);
-    ctx.scale(this.pFlipX ? -1 : 1, breathScale);
+    // Attack lunge offset toward target
+    const atkPct = this.pAttackAnim / 0.22;
+    const lungeX = atkPct > 0 ? Math.cos(this.pAttackAngle) * Math.sin(atkPct * Math.PI) * 6.5 : 0;
+    const lungeY = atkPct > 0 ? Math.sin(this.pAttackAngle) * Math.sin(atkPct * Math.PI) * 6.5 : 0;
+
+    const walkTilt = isMoving ? strideSin * 0.085 : 0;
+    const totalTilt = this.pLean + walkTilt;
+    const stretchX = this.dashTimer > 0 ? 1.14 : isMoving ? 1 - Math.abs(strideSin) * 0.04 : 1;
+    const stretchY =
+      this.dashTimer > 0
+        ? 0.9
+        : isMoving
+          ? 1 + Math.abs(strideSin) * 0.05
+          : 1 + Math.sin(this.animTime * 3.8) * 0.025;
+
+    ctx.translate(this.px + lungeX, this.py + bobY + lungeY - 5);
+    if (totalTilt !== 0) ctx.rotate(totalTilt);
+    ctx.scale(this.pFlipX ? -stretchX : stretchX, stretchY);
 
     if (sprite) {
-      const drawSize = 68;
+      const drawSize = 70;
       const half = drawSize / 2;
       ctx.drawImage(sprite.image, -half, -half, drawSize, drawSize);
       if (blink && sprite.flashCanvas) {
@@ -1970,10 +2587,52 @@ export class SurvivalGameEngine {
 
     ctx.restore();
 
+    // Weapon swing / Spellcast hand arc motion on attack!
+    if (this.pAttackAnim > 0) {
+      const progress = 1 - this.pAttackAnim / 0.22;
+      const alpha = Math.sin(progress * Math.PI) * 0.85;
+      ctx.save();
+      ctx.translate(this.px, this.py - 2);
+      ctx.rotate(this.pAttackAngle);
+      ctx.globalAlpha = alpha;
+
+      if (this.save.selectedHero === 'knight') {
+        // Sweeping cyan sword energy slash arc
+        ctx.strokeStyle = '#67e8f9';
+        ctx.lineWidth = 4.5;
+        ctx.beginPath();
+        ctx.arc(8, 0, 30, -0.95 + progress * 0.4, 0.95 + progress * 0.4);
+        ctx.stroke();
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(8, 0, 27, -0.8 + progress * 0.4, 0.8 + progress * 0.4);
+        ctx.stroke();
+      } else if (this.save.selectedHero === 'pyromancer') {
+        // Blazing casting hand flare ring
+        ctx.strokeStyle = '#fb923c';
+        ctx.lineWidth = 3.5;
+        ctx.beginPath();
+        ctx.arc(24, 0, 8 + progress * 14, 0, Math.PI * 2);
+        ctx.stroke();
+      } else {
+        // Assassin twin lightning X-slash
+        ctx.strokeStyle = '#c084fc';
+        ctx.lineWidth = 3.5;
+        ctx.beginPath();
+        ctx.moveTo(14, -14);
+        ctx.lineTo(36, 14);
+        ctx.moveTo(14, 14);
+        ctx.lineTo(36, -14);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
     // Compact HP bar below hero
     const bw = 46;
     const bx = this.px - bw / 2;
-    const by = this.py + 28;
+    const by = this.py + 29;
     ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
     ctx.fillRect(bx, by, bw, 5);
     const hpPct = Math.max(0, this.hp / this.maxHp);
@@ -1986,9 +2645,8 @@ export class SurvivalGameEngine {
     if (orbitLv <= 0) return;
 
     const bladeCount = orbitLv === 5 ? 6 : orbitLv + 1;
-    const orbitRadius = orbitLv === 5 ? 92 : 76 + orbitLv * 3;
+    const orbitRadius = orbitLv === 5 ? 94 : 78 + orbitLv * 3;
 
-    // Faint orbit ring
     ctx.strokeStyle = 'rgba(251, 191, 36, 0.16)';
     ctx.lineWidth = 1.5;
     ctx.beginPath();

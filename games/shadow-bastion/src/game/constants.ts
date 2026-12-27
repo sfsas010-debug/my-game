@@ -232,9 +232,10 @@ export const UPGRADE_LIST: UpgradeDefinition[] = [
 
 export const BOSS_NAMES: Record<number, string> = {
   3: '심연의 거대 슬라임 군주',
-  6: '해골 대장군 모르드레드',
-  9: '흑요석 파괴자 발록',
-  12: '공허의 사신 녹티스',
+  5: '해골 대장군 모르드레드',
+  8: '공허의 사신 녹티스',
+  10: '흑요석 파괴자 발록',
+  13: '지옥불 심판관 카론',
   15: '붉은 달의 고룡 아바돈',
 };
 
