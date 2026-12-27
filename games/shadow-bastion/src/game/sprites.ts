@@ -16,11 +16,19 @@ export type HeroSheetKey = 'hero_knight_walk' | 'hero_pyromancer_walk' | 'hero_a
 export type PropSpriteKey =
   | 'prop_house_red'
   | 'prop_house_blue'
+  | 'prop_house_smithy'
+  | 'prop_house_tavern'
+  | 'prop_house_barn'
   | 'prop_castle_gate'
   | 'prop_ruin_arch'
   | 'prop_well'
   | 'prop_tree'
+  | 'prop_tree_autumn'
+  | 'prop_tree_deep'
   | 'prop_tower'
+  | 'prop_watchtower'
+  | 'prop_wall_intact'
+  | 'prop_wall_ruined'
   | 'prop_crates'
   | 'prop_brazier'
   | 'prop_obelisk';
@@ -54,11 +62,19 @@ const HERO_SHEET_URLS: Record<HeroSheetKey, string> = {
 const PROP_URLS: Record<PropSpriteKey, string> = {
   prop_house_red: './props/prop_house_red.png',
   prop_house_blue: './props/prop_house_blue.png',
+  prop_house_smithy: './props/prop_house_smithy.png',
+  prop_house_tavern: './props/prop_house_tavern.png',
+  prop_house_barn: './props/prop_house_barn.png',
   prop_castle_gate: './props/prop_castle_gate.png',
   prop_ruin_arch: './props/prop_ruin_arch.png',
   prop_well: './props/prop_well.png',
   prop_tree: './props/prop_tree.png',
+  prop_tree_autumn: './props/prop_tree_autumn.png',
+  prop_tree_deep: './props/prop_tree_deep.png',
   prop_tower: './props/prop_tower.png',
+  prop_watchtower: './props/prop_watchtower.png',
+  prop_wall_intact: './props/prop_wall_intact.png',
+  prop_wall_ruined: './props/prop_wall_ruined.png',
   prop_crates: './props/prop_crates.png',
   prop_brazier: './props/prop_brazier.png',
   prop_obelisk: './props/prop_obelisk.png',

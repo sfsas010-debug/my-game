@@ -1,4 +1,4 @@
-import { spriteBank } from './sprites';
+import { spriteBank, type PropSpriteKey } from './sprites';
 
 export type DungeonTheme = 'village' | 'castle' | 'sanctum';
 
@@ -122,11 +122,13 @@ export function createDungeonWorld(stage: 1 | 2 | 3): DungeonWorld {
     // Village plaza landmark: Stone Well slightly off-center so player spawns cleanly at (0,0)
     add('well', 0, -190, 68, 68, true);
 
-    // Northern Castle Gatehouse leading to Stage 2
-    add('tower', -210, -1080, 120, 120, true);
-    add('tower', 210, -1080, 120, 120, true);
-    add('castle_wall', -560, -1090, 560, 74, false);
-    add('castle_wall', 560, -1090, 560, 74, false);
+    // Northern Castle Gatehouse, Watchtowers & Painterly Rampart Walls leading to Stage 2
+    add('tower', -210, -1080, 120, 120, true, undefined, 0);
+    add('tower', 210, -1080, 120, 120, true, undefined, 1);
+    add('tower', -870, -1085, 116, 116, true, undefined, 2);
+    add('tower', 870, -1085, 116, 116, true, undefined, 3);
+    add('castle_wall', -560, -1090, 560, 74, false, undefined, 0);
+    add('castle_wall', 560, -1090, 560, 74, false, undefined, 1);
     add('castle_gate', 0, -1100, 260, 60, false);
 
     // Medieval Timber-Framed Cottages framing the village lanes & squares
@@ -581,13 +583,27 @@ function drawGroundedProp(
   ctx.restore();
 }
 
+const VILLAGE_HOUSE_PROPS: PropSpriteKey[] = [
+  'prop_house_smithy',
+  'prop_house_tavern',
+  'prop_house_barn',
+  'prop_house_red',
+  'prop_house_blue',
+];
+
+const VILLAGE_TREE_PROPS: PropSpriteKey[] = [
+  'prop_tree',
+  'prop_tree_autumn',
+  'prop_tree_deep',
+];
+
 function drawMedievalHouse(ctx: CanvasRenderingContext2D, s: WorldStructure, animTime: number): void {
   const variant = s.variant ?? 0;
-  const propKey = variant % 2 === 0 ? 'prop_house_red' : 'prop_house_blue';
+  const propKey = VILLAGE_HOUSE_PROPS[variant % VILLAGE_HOUSE_PROPS.length];
   const img = spriteBank.getProp(propKey);
 
   if (img) {
-    const drawW = Math.max(s.w * 1.38, 250);
+    const drawW = Math.max(s.w * 1.42, 260);
     const drawH = drawW;
     const footY = s.y + s.h * 0.56;
 
@@ -597,30 +613,33 @@ function drawMedievalHouse(ctx: CanvasRenderingContext2D, s: WorldStructure, ani
     ctx.ellipse(s.x, s.y + s.h * 0.28, s.w * 0.58, s.h * 0.42, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    // Subtle warm window hearth glow
-    const flicker = 0.2 + Math.sin(animTime * 4.5 + s.id) * 0.05;
-    const hearth = ctx.createRadialGradient(s.x, s.y + 8, 10, s.x, s.y + 8, s.w * 0.72);
-    hearth.addColorStop(0, `rgba(251, 191, 36, ${flicker})`);
+    // Subtle warm window / forge hearth glow
+    const isSmithy = propKey === 'prop_house_smithy';
+    const flicker = (isSmithy ? 0.28 : 0.2) + Math.sin(animTime * 4.5 + s.id) * 0.05;
+    const hearth = ctx.createRadialGradient(s.x, s.y + 8, 10, s.x, s.y + 8, s.w * 0.76);
+    hearth.addColorStop(0, isSmithy ? `rgba(251, 146, 60, ${flicker})` : `rgba(251, 191, 36, ${flicker})`);
     hearth.addColorStop(1, 'rgba(251, 191, 36, 0)');
     ctx.fillStyle = hearth;
     ctx.beginPath();
-    ctx.arc(s.x, s.y + 8, s.w * 0.72, 0, Math.PI * 2);
+    ctx.arc(s.x, s.y + 8, s.w * 0.76, 0, Math.PI * 2);
     ctx.fill();
 
-    const flipX = variant % 4 >= 2;
+    const flipX = Math.floor(variant / VILLAGE_HOUSE_PROPS.length) % 2 === 1;
     drawGroundedProp(ctx, img, s.x, footY, drawW, drawH, flipX);
 
-    // Gentle chimney smoke puffs rising above cottage roof
-    const chX = s.x + (flipX ? 28 : -28);
-    const chY = footY - drawH * 0.76;
-    for (let p = 0; p < 3; p++) {
-      const phase = (animTime * 0.45 + s.id * 0.37 + p * 0.33) % 1;
-      const sx = chX + Math.sin(phase * 4 + s.id) * 10 + phase * 16;
-      const sy = chY - phase * 42;
-      ctx.fillStyle = `rgba(203, 213, 225, ${(1 - phase) * 0.22})`;
-      ctx.beginPath();
-      ctx.arc(sx, sy, 5 + phase * 10, 0, Math.PI * 2);
-      ctx.fill();
+    // Gentle chimney smoke puffs rising above cottages & smithy (skip thatched barn)
+    if (propKey !== 'prop_house_barn') {
+      const chX = s.x + (flipX ? 28 : -28);
+      const chY = footY - drawH * 0.76;
+      for (let p = 0; p < 3; p++) {
+        const phase = (animTime * 0.45 + s.id * 0.37 + p * 0.33) % 1;
+        const sx = chX + Math.sin(phase * 4 + s.id) * 10 + phase * 16;
+        const sy = chY - phase * 42;
+        ctx.fillStyle = `rgba(203, 213, 225, ${(1 - phase) * 0.22})`;
+        ctx.beginPath();
+        ctx.arc(sx, sy, 5 + phase * 10, 0, Math.PI * 2);
+        ctx.fill();
+      }
     }
     return;
   }
@@ -652,6 +671,43 @@ function drawMedievalHouse(ctx: CanvasRenderingContext2D, s: WorldStructure, ani
 }
 
 function drawCastleWall(ctx: CanvasRenderingContext2D, s: WorldStructure, theme: DungeonTheme): void {
+  if (theme === 'village') {
+    const intact = spriteBank.getProp('prop_wall_intact');
+    const ruined = spriteBank.getProp('prop_wall_ruined');
+    if (intact && ruined) {
+      const segCount = Math.max(1, Math.round(s.w / 195));
+      const segStep = s.w / segCount;
+      const drawSize = Math.max(215, segStep * 1.24);
+      const footY = s.y + s.h * 0.85;
+      const flipX = s.x < 0;
+
+      // Grounded rampart drop shadow
+      ctx.fillStyle = 'rgba(0,0,0,0.42)';
+      ctx.beginPath();
+      ctx.ellipse(s.x, s.y + s.h * 0.42, s.w * 0.52, s.h * 0.46, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      for (let i = 0; i < segCount; i++) {
+        const segX = s.x - s.w / 2 + segStep * (i + 0.5);
+        const useRuined = (i + (s.variant ?? 0)) % 2 === 1;
+        const img = useRuined ? ruined : intact;
+        drawGroundedProp(ctx, img, segX, footY, drawSize, drawSize, flipX);
+
+        // Subtle warm wall-torch glow on intact segments
+        if (!useRuined) {
+          const glow = ctx.createRadialGradient(segX, s.y - 12, 4, segX, s.y - 12, 64);
+          glow.addColorStop(0, 'rgba(251, 160, 48, 0.28)');
+          glow.addColorStop(1, 'rgba(251, 160, 48, 0)');
+          ctx.fillStyle = glow;
+          ctx.beginPath();
+          ctx.arc(segX, s.y - 12, 64, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+      return;
+    }
+  }
+
   const x = s.x - s.w / 2;
   const y = s.y - s.h / 2;
 
@@ -684,7 +740,10 @@ function drawWatchTower(
   theme: DungeonTheme,
   animTime: number,
 ): void {
-  const img = spriteBank.getProp('prop_tower');
+  const img =
+    theme === 'village'
+      ? spriteBank.getProp('prop_watchtower') ?? spriteBank.getProp('prop_tower')
+      : spriteBank.getProp('prop_tower');
   const r = s.w / 2;
 
   if (img) {
@@ -693,8 +752,9 @@ function drawWatchTower(
     ctx.ellipse(s.x + 4, s.y + r * 0.65, r * 1.12, r * 0.62, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    const drawSize = s.w * 1.95;
-    drawGroundedProp(ctx, img, s.x, s.y + r * 0.92, drawSize, drawSize);
+    const drawSize = s.w * 2.02;
+    const flipX = (s.variant ?? 0) % 2 === 1;
+    drawGroundedProp(ctx, img, s.x, s.y + r * 0.92, drawSize, drawSize, flipX);
     return;
   }
 
@@ -788,7 +848,9 @@ function drawVillageWell(ctx: CanvasRenderingContext2D, s: WorldStructure): void
 }
 
 function drawFantasyTree(ctx: CanvasRenderingContext2D, s: WorldStructure, animTime: number): void {
-  const img = spriteBank.getProp('prop_tree');
+  const variant = s.variant ?? 0;
+  const treeKey = VILLAGE_TREE_PROPS[variant % VILLAGE_TREE_PROPS.length];
+  const img = spriteBank.getProp(treeKey) ?? spriteBank.getProp('prop_tree');
   const r = s.w / 2;
 
   ctx.fillStyle = 'rgba(0,0,0,0.42)';
@@ -799,9 +861,9 @@ function drawFantasyTree(ctx: CanvasRenderingContext2D, s: WorldStructure, animT
   if (img) {
     // Gentle breeze sway anchored at tree roots
     const swayRad = Math.sin(animTime * 1.7 + s.id * 1.3) * 0.022;
-    const scaleVar = 1 + ((s.variant ?? 0) % 3) * 0.1;
+    const scaleVar = 1 + (variant % 3) * 0.1;
     const drawSize = s.w * 2.35 * scaleVar;
-    const flipX = (s.variant ?? 0) % 2 === 1;
+    const flipX = variant % 2 === 1;
     drawGroundedProp(ctx, img, s.x, s.y + r * 0.68, drawSize, drawSize, flipX, swayRad);
     return;
   }
