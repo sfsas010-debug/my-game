@@ -2136,9 +2136,10 @@ export class SurvivalGameEngine {
   }
 
   private drawMiniMap(ctx: CanvasRenderingContext2D, viewW: number): void {
-    const r = 42;
-    const cx = viewW - r - 14;
-    const cy = 96 + r;
+    const hasBoss = this.enemies.some((e) => e.kind === 'boss');
+    const r = 38;
+    const cx = viewW - r - 12;
+    const cy = (hasBoss ? 158 : 66) + r;
     const scale = (r - 4) / this.world.config.worldHalfW;
 
     ctx.save();

@@ -341,14 +341,14 @@ export function GameCanvas({
 
         {/* Boss Health Bar */}
         {hud.boss && (
-          <div className="mx-4 mt-2.5 rounded-xl border border-rose-500/50 bg-slate-950/90 px-3 py-2 shadow-lg shadow-rose-950/50">
+          <div className="mx-3 mt-2 rounded-xl border border-rose-500/50 bg-slate-950/90 px-3 py-1.5 shadow-lg shadow-rose-950/50 backdrop-blur-sm">
             <div className="flex items-center justify-between text-[11px] font-black text-rose-300 mb-1">
-              <span>☠ {hud.boss.name}</span>
-              <span className="tabular-nums">
+              <span className="truncate pr-2">☠ {hud.boss.name}</span>
+              <span className="tabular-nums shrink-0">
                 {hud.boss.hp.toLocaleString()} / {hud.boss.maxHp.toLocaleString()}
               </span>
             </div>
-            <div className="h-2.5 w-full overflow-hidden rounded-full bg-slate-900">
+            <div className="h-2 w-full overflow-hidden rounded-full bg-slate-900">
               <div
                 className="h-full bg-gradient-to-r from-rose-600 via-red-500 to-amber-400 transition-all duration-100"
                 style={{ width: `${Math.min(100, (hud.boss.hp / Math.max(1, hud.boss.maxHp)) * 100)}%` }}
@@ -359,14 +359,14 @@ export function GameCanvas({
 
         {/* Portal Open Prompt */}
         {hud.portalActive && (
-          <div className="mx-auto mt-2.5 rounded-full border border-purple-400/70 bg-purple-950/90 px-4 py-1.5 text-xs font-black text-amber-200 shadow-lg shadow-purple-900/50 animate-pulse">
+          <div className="ml-3 mr-24 mt-2 self-start rounded-full border border-purple-400/70 bg-purple-950/90 px-3.5 py-1 text-[11px] font-black text-amber-200 shadow-lg shadow-purple-900/50 animate-pulse">
             ✦ 북쪽 성문의 차원 포털로 이동하세요! ✦
           </div>
         )}
 
         {/* Wave / Event Announcement Banner */}
         {hud.bannerText && !hud.portalActive && (
-          <div className="mx-auto mt-3 rounded-full border border-amber-400/45 bg-slate-950/85 px-4 py-1.5 text-xs font-black text-amber-200 shadow-lg backdrop-blur">
+          <div className="ml-3 mr-24 mt-2 self-start rounded-full border border-amber-400/40 bg-slate-950/80 px-3 py-1 text-[11px] font-black text-amber-200 shadow-md backdrop-blur-sm">
             {hud.bannerText}
           </div>
         )}
