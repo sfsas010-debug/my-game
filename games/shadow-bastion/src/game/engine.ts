@@ -62,6 +62,8 @@ interface Projectile {
   explosionRadius: number;
   life: number;
   color: string;
+  trail?: Array<{ x: number; y: number }>;
+  age?: number;
 }
 
 interface Pickup {
@@ -82,6 +84,7 @@ interface Particle {
   life: number;
   maxLife: number;
   color: string;
+  shape?: 'dot' | 'spark' | 'star';
 }
 
 interface Afterimage {
@@ -151,6 +154,7 @@ export class SurvivalGameEngine {
   private dpr = 1;
 
   // World & Dungeon Stage
+  private startStage: 1 | 2 | 3 = 1;
   private stage: 1 | 2 | 3 = 1;
   private world: DungeonWorld = createDungeonWorld(1);
   private portalActive = false;
@@ -225,7 +229,12 @@ export class SurvivalGameEngine {
   private hudSyncTimer = 0;
   private animTime = 0;
 
-  constructor(canvas: HTMLCanvasElement, save: SaveData, callbacks: EngineCallbacks) {
+  constructor(
+    canvas: HTMLCanvasElement,
+    save: SaveData,
+    callbacks: EngineCallbacks,
+    startStage: 1 | 2 | 3 = 1,
+  ) {
     this.canvas = canvas;
     const ctx = canvas.getContext('2d');
     if (!ctx) {
@@ -234,6 +243,7 @@ export class SurvivalGameEngine {
     this.ctx = ctx;
     this.save = save;
     this.callbacks = callbacks;
+    this.startStage = startStage;
 
     this.initRun();
   }
@@ -242,14 +252,39 @@ export class SurvivalGameEngine {
     spriteBank.preloadAll();
     const hero = HEROES[this.save.selectedHero];
     const hpBonus = this.save.upgrades.health * 25;
-    this.maxHp = hero.baseHp + hpBonus;
-    this.hp = this.maxHp;
 
-    this.stage = 1;
-    this.world = createDungeonWorld(1);
+    this.stage = this.startStage;
+    this.world = createDungeonWorld(this.stage);
     this.portalActive = false;
     this.transitionTimer = 0;
     this.transitionInfo = null;
+
+    if (this.stage === 3) {
+      this.level = 7;
+      this.expToNext = 78;
+      this.skills = {
+        [hero.startSkill]: 3,
+        orbit_blades: 2,
+        vitality: 2,
+        haste: 1,
+      };
+      this.maxHp = Math.round((hero.baseHp + hpBonus) * 1.5);
+    } else if (this.stage === 2) {
+      this.level = 4;
+      this.expToNext = 48;
+      this.skills = {
+        [hero.startSkill]: 2,
+        berserk: 1,
+        vitality: 1,
+      };
+      this.maxHp = Math.round((hero.baseHp + hpBonus) * 1.25);
+    } else {
+      this.level = 1;
+      this.expToNext = 26;
+      this.skills = { [hero.startSkill]: 1 };
+      this.maxHp = hero.baseHp + hpBonus;
+    }
+    this.hp = this.maxHp;
 
     this.px = 0;
     this.py = 30;
@@ -263,15 +298,12 @@ export class SurvivalGameEngine {
     this.dashCooldown = 0;
 
     this.exp = 0;
-    this.expToNext = 26;
-    this.level = 1;
-    this.wave = 1;
+    this.wave = this.world.config.startWave;
     this.waveTimer = 0;
     this.elapsedSeconds = 0;
     this.kills = 0;
     this.goldEarned = 0;
-    this.ultCharge = 35;
-    this.skills = { [hero.startSkill]: 1 };
+    this.ultCharge = this.stage === 1 ? 35 : 65;
 
     this.enemies = [];
     this.projectiles = [];
@@ -286,9 +318,15 @@ export class SurvivalGameEngine {
     this.waitingForSkill = false;
     this.paused = false;
 
-    this.showBanner(`1막 · ${this.world.config.name} — WAVE 1`, 2.8);
-    for (let i = 0; i < 6; i++) {
-      this.spawnEnemy('slime');
+    this.showBanner(`${this.stage}막 · ${this.world.config.name} — WAVE ${this.wave}`, 2.8);
+    const openingKinds: EnemyKind[] =
+      this.stage === 3
+        ? ['wraith', 'golem', 'archer', 'goblin', 'wraith', 'archer']
+        : this.stage === 2
+          ? ['goblin', 'archer', 'slime', 'golem', 'goblin', 'archer']
+          : ['slime', 'slime', 'slime', 'slime', 'slime', 'slime'];
+    for (const kind of openingKinds) {
+      this.spawnEnemy(kind);
     }
     this.emitHud();
   }
@@ -1347,27 +1385,76 @@ export class SurvivalGameEngine {
   private updateProjectiles(dt: number): void {
     const alive: Projectile[] = [];
     for (const p of this.projectiles) {
+      if (!p.trail) p.trail = [];
+      p.trail.push({ x: p.x, y: p.y });
+      const maxTrail = p.kind === 'fireball' ? 9 : p.kind === 'arcane' ? 8 : 6;
+      if (p.trail.length > maxTrail) p.trail.shift();
+
       p.x += p.vx * dt;
       p.y += p.vy * dt;
       p.life -= dt;
+      p.age = (p.age ?? 0) + dt;
       if (p.life <= 0) continue;
+
+      // Ambient magic sparks & embers shedding off spells in flight
+      if (!p.fromEnemy && p.kind === 'fireball' && Math.random() < 0.72) {
+        const a = Math.atan2(-p.vy, -p.vx) + (Math.random() - 0.5) * 1.1;
+        const spd = 28 + Math.random() * 68;
+        this.particles.push({
+          x: p.x + (Math.random() - 0.5) * 7,
+          y: p.y + (Math.random() - 0.5) * 7,
+          vx: Math.cos(a) * spd,
+          vy: Math.sin(a) * spd,
+          size: 2.2 + Math.random() * 2.6,
+          life: 0.28,
+          maxLife: 0.28,
+          color: Math.random() < 0.45 ? '#fef08a' : '#fb923c',
+          shape: 'spark',
+        });
+      } else if (!p.fromEnemy && p.kind === 'arcane' && Math.random() < 0.42) {
+        this.particles.push({
+          x: p.x + (Math.random() - 0.5) * 6,
+          y: p.y + (Math.random() - 0.5) * 6,
+          vx: -p.vx * 0.1 + (Math.random() - 0.5) * 35,
+          vy: -p.vy * 0.1 + (Math.random() - 0.5) * 35,
+          size: 1.8 + Math.random() * 2,
+          life: 0.2,
+          maxLife: 0.2,
+          color: p.color === '#fde047' ? '#fef08a' : '#7dd3fc',
+          shape: 'star',
+        });
+      } else if (p.kind === 'boss_orb' && Math.random() < 0.4) {
+        this.particles.push({
+          x: p.x + (Math.random() - 0.5) * 6,
+          y: p.y + (Math.random() - 0.5) * 6,
+          vx: (Math.random() - 0.5) * 32,
+          vy: (Math.random() - 0.5) * 32,
+          size: 2.2,
+          life: 0.22,
+          maxLife: 0.22,
+          color: '#fb7185',
+          shape: 'dot',
+        });
+      }
 
       // Projectiles collide with medieval houses & castle walls
       if (this.hitsSolidBuilding(p.x, p.y, p.radius)) {
         if (!p.fromEnemy && p.kind === 'fireball') {
           this.explodeFireball(p.x, p.y, p.explosionRadius, p.damage, p.isCrit);
         } else {
-          for (let k = 0; k < 4; k++) {
+          for (let k = 0; k < 6; k++) {
             const a = Math.random() * Math.PI * 2;
+            const spd = 55 + Math.random() * 85;
             this.particles.push({
               x: p.x,
               y: p.y,
-              vx: Math.cos(a) * 65,
-              vy: Math.sin(a) * 65,
-              size: 2.2,
-              life: 0.2,
-              maxLife: 0.2,
+              vx: Math.cos(a) * spd,
+              vy: Math.sin(a) * spd,
+              size: 2.4,
+              life: 0.22,
+              maxLife: 0.22,
               color: p.color,
+              shape: 'spark',
             });
           }
         }
@@ -1393,6 +1480,22 @@ export class SurvivalGameEngine {
             consumed = true;
             break;
           } else {
+            // Crisp directional arcane slash spark burst on hit
+            for (let k = 0; k < 6; k++) {
+              const a = Math.atan2(p.vy, p.vx) + (Math.random() - 0.5) * 1.8;
+              const spd = 80 + Math.random() * 120;
+              this.particles.push({
+                x: p.x,
+                y: p.y,
+                vx: Math.cos(a) * spd,
+                vy: Math.sin(a) * spd,
+                size: 2.5 + Math.random() * 2,
+                life: 0.22,
+                maxLife: 0.22,
+                color: k % 2 === 0 ? '#ffffff' : p.color,
+                shape: k === 0 ? 'star' : 'spark',
+              });
+            }
             this.damageEnemy(enemy, p.damage, p.isCrit);
             p.pierce -= 1;
             if (p.pierce <= 0) {
@@ -1410,29 +1513,41 @@ export class SurvivalGameEngine {
 
   private explodeFireball(x: number, y: number, radius: number, damage: number, isCrit: boolean): void {
     soundEngine.playExplosion();
-    this.addShake(0.16, 4.5);
+    this.addShake(0.18, 5.2);
+    // Double concentric fire blast shockwaves (outer crimson wave + inner golden nova)
     this.shockwaves.push({
       x,
       y,
       radius: 10,
-      maxRadius: radius,
-      life: 0.32,
-      maxLife: 0.32,
-      color: '#fb923c',
-      lineWidth: 5,
+      maxRadius: radius * 1.06,
+      life: 0.36,
+      maxLife: 0.36,
+      color: '#ef4444',
+      lineWidth: 6,
     });
-    for (let i = 0; i < 14; i++) {
-      const a = Math.random() * Math.PI * 2;
-      const spd = 60 + Math.random() * 140;
+    this.shockwaves.push({
+      x,
+      y,
+      radius: 6,
+      maxRadius: radius * 0.72,
+      life: 0.24,
+      maxLife: 0.24,
+      color: '#fde047',
+      lineWidth: 4.5,
+    });
+    for (let i = 0; i < 24; i++) {
+      const a = (i / 24) * Math.PI * 2 + (Math.random() - 0.5) * 0.25;
+      const spd = 70 + Math.random() * 195;
       this.particles.push({
         x,
         y,
         vx: Math.cos(a) * spd,
         vy: Math.sin(a) * spd,
-        size: 3 + Math.random() * 3.5,
-        life: 0.38,
-        maxLife: 0.38,
-        color: i % 2 === 0 ? '#fb923c' : '#fde047',
+        size: 3 + Math.random() * 4.2,
+        life: 0.34 + Math.random() * 0.16,
+        maxLife: 0.5,
+        color: i % 3 === 0 ? '#fef08a' : i % 3 === 1 ? '#fb923c' : '#ef4444',
+        shape: i % 4 === 0 ? 'star' : 'spark',
       });
     }
     for (const enemy of this.enemies) {
@@ -1447,6 +1562,36 @@ export class SurvivalGameEngine {
     enemy.hp -= amount;
     enemy.hitFlash = 0.11;
     soundEngine.playHit(isCrit);
+
+    // Impact starburst flash (bigger golden nova on Crit!)
+    const burstCount = isCrit ? 8 : 3;
+    for (let i = 0; i < burstCount; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const spd = (isCrit ? 90 : 55) + Math.random() * 90;
+      this.particles.push({
+        x: enemy.x,
+        y: enemy.y,
+        vx: Math.cos(a) * spd,
+        vy: Math.sin(a) * spd,
+        size: isCrit ? 3.4 : 2.2,
+        life: isCrit ? 0.26 : 0.18,
+        maxLife: isCrit ? 0.26 : 0.18,
+        color: isCrit ? (i % 2 === 0 ? '#fef08a' : '#f59e0b') : customColor ?? '#e0f2fe',
+        shape: i === 0 ? 'star' : 'spark',
+      });
+    }
+    if (isCrit) {
+      this.shockwaves.push({
+        x: enemy.x,
+        y: enemy.y,
+        radius: 6,
+        maxRadius: 34,
+        life: 0.18,
+        maxLife: 0.18,
+        color: '#fde047',
+        lineWidth: 2.5,
+      });
+    }
 
     const color = isCrit ? '#fde047' : customColor ?? '#f8fafc';
     this.spawnFloatingText(
@@ -1924,6 +2069,7 @@ export class SurvivalGameEngine {
     this.emitHud();
     this.callbacks.onRunFinished({
       victory,
+      startStage: this.startStage,
       waveReached: this.wave,
       levelReached: this.level,
       kills: this.kills,
@@ -2640,40 +2786,74 @@ export class SurvivalGameEngine {
     // Weapon swing / Spellcast hand arc motion on attack!
     if (this.pAttackAnim > 0) {
       const progress = 1 - this.pAttackAnim / 0.22;
-      const alpha = Math.sin(progress * Math.PI) * 0.85;
+      const alpha = Math.sin(progress * Math.PI) * 0.92;
       ctx.save();
       ctx.translate(this.px, this.py - 2);
       ctx.rotate(this.pAttackAngle);
+      ctx.globalCompositeOperation = 'lighter';
       ctx.globalAlpha = alpha;
 
       if (this.save.selectedHero === 'knight') {
-        // Sweeping cyan sword energy slash arc
-        ctx.strokeStyle = '#67e8f9';
-        ctx.lineWidth = 4.5;
+        // Lush sweeping cyan-gold crescent sword wave
+        const sweepStart = -1.15 + progress * 0.55;
+        const sweepEnd = 1.05 + progress * 0.55;
+        ctx.strokeStyle = 'rgba(56, 189, 248, 0.55)';
+        ctx.lineWidth = 11 * (1 - progress * 0.35);
+        ctx.lineCap = 'round';
         ctx.beginPath();
-        ctx.arc(8, 0, 30, -0.95 + progress * 0.4, 0.95 + progress * 0.4);
+        ctx.arc(8, 0, 34, sweepStart, sweepEnd);
         ctx.stroke();
-        ctx.strokeStyle = '#ffffff';
-        ctx.lineWidth = 2;
+
+        ctx.strokeStyle = '#67e8f9';
+        ctx.lineWidth = 5;
         ctx.beginPath();
-        ctx.arc(8, 0, 27, -0.8 + progress * 0.4, 0.8 + progress * 0.4);
+        ctx.arc(8, 0, 32, sweepStart + 0.12, sweepEnd - 0.08);
+        ctx.stroke();
+
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.arc(8, 0, 31, sweepStart + 0.22, sweepEnd - 0.15);
         ctx.stroke();
       } else if (this.save.selectedHero === 'pyromancer') {
-        // Blazing casting hand flare ring
+        // Spinning blazing arcane rune seal in front of staff
+        const r = 10 + progress * 16;
+        ctx.translate(24, 0);
+        ctx.rotate(progress * 2.4);
         ctx.strokeStyle = '#fb923c';
-        ctx.lineWidth = 3.5;
+        ctx.lineWidth = 3;
         ctx.beginPath();
-        ctx.arc(24, 0, 8 + progress * 14, 0, Math.PI * 2);
+        ctx.arc(0, 0, r, 0, Math.PI * 2);
+        ctx.stroke();
+
+        ctx.strokeStyle = '#fef08a';
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        for (let k = 0; k < 4; k++) {
+          const a = (k / 4) * Math.PI * 2;
+          ctx.moveTo(Math.cos(a) * r, Math.sin(a) * r);
+          ctx.lineTo(Math.cos(a + Math.PI * 0.75) * r, Math.sin(a + Math.PI * 0.75) * r);
+        }
         ctx.stroke();
       } else {
-        // Assassin twin lightning X-slash
-        ctx.strokeStyle = '#c084fc';
-        ctx.lineWidth = 3.5;
+        // Assassin twin luminous violet-cyan lightning fang X-slash
+        ctx.lineCap = 'round';
+        ctx.strokeStyle = 'rgba(192, 132, 252, 0.55)';
+        ctx.lineWidth = 9;
         ctx.beginPath();
-        ctx.moveTo(14, -14);
-        ctx.lineTo(36, 14);
-        ctx.moveTo(14, 14);
-        ctx.lineTo(36, -14);
+        ctx.moveTo(10, -18);
+        ctx.lineTo(42, 18);
+        ctx.moveTo(10, 18);
+        ctx.lineTo(42, -18);
+        ctx.stroke();
+
+        ctx.strokeStyle = '#e0f2fe';
+        ctx.lineWidth = 2.6;
+        ctx.beginPath();
+        ctx.moveTo(12, -16);
+        ctx.lineTo(40, 16);
+        ctx.moveTo(12, 16);
+        ctx.lineTo(40, -16);
         ctx.stroke();
       }
       ctx.restore();
@@ -2696,8 +2876,10 @@ export class SurvivalGameEngine {
 
     const bladeCount = orbitLv === 5 ? 6 : orbitLv + 1;
     const orbitRadius = orbitLv === 5 ? 94 : 78 + orbitLv * 3;
+    const isAwakened = orbitLv === 5;
 
-    ctx.strokeStyle = 'rgba(251, 191, 36, 0.16)';
+    ctx.save();
+    ctx.strokeStyle = isAwakened ? 'rgba(254, 240, 138, 0.22)' : 'rgba(251, 191, 36, 0.14)';
     ctx.lineWidth = 1.5;
     ctx.beginPath();
     ctx.arc(this.px, this.py, orbitRadius, 0, Math.PI * 2);
@@ -2708,37 +2890,216 @@ export class SurvivalGameEngine {
       const bx = this.px + Math.cos(a) * orbitRadius;
       const by = this.py + Math.sin(a) * orbitRadius;
 
+      // Glowing motion-blur crescent arc trailing behind each blade
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.strokeStyle = isAwakened ? 'rgba(254, 240, 138, 0.52)' : 'rgba(251, 191, 36, 0.42)';
+      ctx.lineWidth = isAwakened ? 7 : 5;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.arc(this.px, this.py, orbitRadius, a - 0.48, a);
+      ctx.stroke();
+      ctx.restore();
+
+      // Detailed glowing spectral broadsword
       ctx.save();
       ctx.translate(bx, by);
       ctx.rotate(a + Math.PI / 2);
-      ctx.fillStyle = orbitLv === 5 ? '#fef08a' : '#fbbf24';
-      ctx.shadowColor = '#f59e0b';
-      ctx.shadowBlur = 10;
+      ctx.shadowColor = isAwakened ? '#fde047' : '#f59e0b';
+      ctx.shadowBlur = 12;
+      // Blade body
+      ctx.fillStyle = isAwakened ? '#fef9c3' : '#fde047';
       ctx.beginPath();
-      ctx.moveTo(0, -13);
-      ctx.lineTo(5, 3);
-      ctx.lineTo(0, 9);
-      ctx.lineTo(-5, 3);
+      ctx.moveTo(0, -17);
+      ctx.lineTo(4.5, -2);
+      ctx.lineTo(2.5, 6);
+      ctx.lineTo(-2.5, 6);
+      ctx.lineTo(-4.5, -2);
       ctx.closePath();
       ctx.fill();
+      // White hot inner fuller
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.moveTo(0, -14);
+      ctx.lineTo(1.8, 3);
+      ctx.lineTo(-1.8, 3);
+      ctx.closePath();
+      ctx.fill();
+      // Golden crossguard & pommel
+      ctx.fillStyle = '#d97706';
+      ctx.fillRect(-6, 5, 12, 2.6);
+      ctx.fillRect(-1.5, 7, 3, 5);
       ctx.restore();
     }
+    ctx.restore();
   }
 
   private drawProjectiles(ctx: CanvasRenderingContext2D): void {
     for (const p of this.projectiles) {
-      ctx.save();
-      ctx.fillStyle = p.color;
-      ctx.shadowColor = p.color;
-      ctx.shadowBlur = p.kind === 'fireball' ? 14 : 8;
-      ctx.beginPath();
-      ctx.arc(p.x, p.y, p.radius, 0, Math.PI * 2);
-      ctx.fill();
+      const angle = Math.atan2(p.vy, p.vx);
+      const trail = p.trail;
 
-      ctx.fillStyle = '#ffffff';
-      ctx.beginPath();
-      ctx.arc(p.x, p.y, p.radius * 0.45, 0, Math.PI * 2);
-      ctx.fill();
+      // 1. Luminous tapered ribbon trail behind projectile
+      if (trail && trail.length >= 2) {
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.lineCap = 'round';
+        for (let i = 1; i < trail.length; i++) {
+          const t = i / trail.length;
+          const prev = trail[i - 1];
+          const curr = trail[i];
+          ctx.strokeStyle = p.color;
+          ctx.globalAlpha = t * (p.kind === 'fireball' ? 0.58 : 0.45);
+          ctx.lineWidth = Math.max(1.5, p.radius * (p.kind === 'fireball' ? 1.85 : 1.35) * t);
+          ctx.beginPath();
+          ctx.moveTo(prev.x, prev.y);
+          ctx.lineTo(curr.x, curr.y);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+
+      ctx.save();
+      ctx.translate(p.x, p.y);
+      ctx.rotate(angle);
+
+      if (p.kind === 'arcane') {
+        // Glowing Runic Crescent Wave / Energy Spear (not a round bullet!)
+        const isAwakened = p.color === '#fde047';
+        ctx.globalCompositeOperation = 'lighter';
+
+        // Outer soft aura halo
+        const aura = ctx.createRadialGradient(2, 0, 2, 0, 0, p.radius * 3.1);
+        aura.addColorStop(0, isAwakened ? 'rgba(254, 240, 138, 0.72)' : 'rgba(56, 189, 248, 0.68)');
+        aura.addColorStop(1, 'rgba(56, 189, 248, 0)');
+        ctx.fillStyle = aura;
+        ctx.beginPath();
+        ctx.arc(0, 0, p.radius * 3.1, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Swept energy crescent blade head
+        ctx.fillStyle = p.color;
+        ctx.beginPath();
+        ctx.moveTo(p.radius * 2.5, 0);
+        ctx.quadraticCurveTo(p.radius * 0.4, -p.radius * 1.65, -p.radius * 1.4, -p.radius * 1.45);
+        ctx.quadraticCurveTo(-p.radius * 0.1, 0, -p.radius * 1.4, p.radius * 1.45);
+        ctx.quadraticCurveTo(p.radius * 0.4, p.radius * 1.65, p.radius * 2.5, 0);
+        ctx.closePath();
+        ctx.fill();
+
+        // Razor-white luminous core lance
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.moveTo(p.radius * 2.1, 0);
+        ctx.lineTo(-p.radius * 0.6, -p.radius * 0.55);
+        ctx.lineTo(-p.radius * 1.3, 0);
+        ctx.lineTo(-p.radius * 0.6, p.radius * 0.55);
+        ctx.closePath();
+        ctx.fill();
+      } else if (p.kind === 'fireball') {
+        // Blazing Meteor Comet with flickering fiery corona & tail tongues
+        ctx.globalCompositeOperation = 'lighter';
+        const flicker = 1 + Math.sin((p.age ?? 0) * 32) * 0.14;
+        const r = p.radius * flicker;
+
+        // Wide fiery heat glow
+        const halo = ctx.createRadialGradient(0, 0, r * 0.2, 0, 0, r * 2.8);
+        halo.addColorStop(0, 'rgba(254, 240, 138, 0.92)');
+        halo.addColorStop(0.42, 'rgba(251, 146, 60, 0.68)');
+        halo.addColorStop(0.75, 'rgba(239, 68, 68, 0.32)');
+        halo.addColorStop(1, 'rgba(239, 68, 68, 0)');
+        ctx.fillStyle = halo;
+        ctx.beginPath();
+        ctx.arc(0, 0, r * 2.8, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Swept crimson-orange flame comet tail
+        ctx.fillStyle = '#ef4444';
+        ctx.beginPath();
+        ctx.moveTo(r * 1.15, 0);
+        ctx.quadraticCurveTo(-r * 0.6, -r * 1.25, -r * 2.9, -r * 0.35);
+        ctx.lineTo(-r * 2.1, 0);
+        ctx.lineTo(-r * 2.9, r * 0.35);
+        ctx.quadraticCurveTo(-r * 0.6, r * 1.25, r * 1.15, 0);
+        ctx.closePath();
+        ctx.fill();
+
+        // Inner bright orange flame body
+        ctx.fillStyle = '#fb923c';
+        ctx.beginPath();
+        ctx.moveTo(r * 1.05, 0);
+        ctx.quadraticCurveTo(-r * 0.3, -r * 0.95, -r * 1.9, 0);
+        ctx.quadraticCurveTo(-r * 0.3, r * 0.95, r * 1.05, 0);
+        ctx.closePath();
+        ctx.fill();
+
+        // Incandescent white-gold magma core
+        ctx.fillStyle = '#fef9c3';
+        ctx.beginPath();
+        ctx.arc(r * 0.15, 0, r * 0.56, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (p.kind === 'enemy_arrow') {
+        // Flaming Skeleton Archer Arrow (wooden shaft + feathers + ember arrowhead)
+        ctx.strokeStyle = '#d6b48c';
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.moveTo(-11, 0);
+        ctx.lineTo(8, 0);
+        ctx.stroke();
+
+        // Feathered fletching
+        ctx.strokeStyle = '#e2e8f0';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.moveTo(-11, 0);
+        ctx.lineTo(-15, -4);
+        ctx.moveTo(-8, 0);
+        ctx.lineTo(-12, -3.5);
+        ctx.moveTo(-11, 0);
+        ctx.lineTo(-15, 4);
+        ctx.moveTo(-8, 0);
+        ctx.lineTo(-12, 3.5);
+        ctx.stroke();
+
+        // Glowing flame arrowhead
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.fillStyle = '#fb923c';
+        ctx.beginPath();
+        ctx.moveTo(13, 0);
+        ctx.lineTo(4, -4.5);
+        ctx.lineTo(6, 0);
+        ctx.lineTo(4, 4.5);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillStyle = '#fef08a';
+        ctx.beginPath();
+        ctx.arc(8, 0, 2.4, 0, Math.PI * 2);
+        ctx.fill();
+      } else {
+        // Swirling Crimson Boss Abyssal Orb
+        ctx.globalCompositeOperation = 'lighter';
+        const spin = (p.age ?? 0) * 8;
+        const glow = ctx.createRadialGradient(0, 0, 2, 0, 0, p.radius * 2.4);
+        glow.addColorStop(0, 'rgba(254, 205, 211, 0.95)');
+        glow.addColorStop(0.45, 'rgba(244, 63, 94, 0.78)');
+        glow.addColorStop(1, 'rgba(136, 19, 55, 0)');
+        ctx.fillStyle = glow;
+        ctx.beginPath();
+        ctx.arc(0, 0, p.radius * 2.4, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.strokeStyle = '#fda4af';
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        ctx.arc(0, 0, p.radius * 1.15, spin, spin + Math.PI * 1.25);
+        ctx.stroke();
+
+        ctx.fillStyle = '#fff1f2';
+        ctx.beginPath();
+        ctx.arc(0, 0, p.radius * 0.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
       ctx.restore();
     }
   }
@@ -2747,28 +3108,48 @@ export class SurvivalGameEngine {
     for (const bolt of this.lightningBolts) {
       const alpha = Math.max(0, bolt.life / bolt.maxLife);
       ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
       ctx.globalAlpha = alpha;
-      ctx.strokeStyle = bolt.color;
-      ctx.shadowColor = bolt.color;
-      ctx.shadowBlur = 12;
-      ctx.lineWidth = 3.5;
-      ctx.beginPath();
+      ctx.lineJoin = 'round';
+      ctx.lineCap = 'round';
+
+      // Build jagged high-energy lightning path once per frame
+      const jagged: Array<{ x: number; y: number }> = [];
       bolt.points.forEach((pt, idx) => {
         if (idx === 0) {
-          ctx.moveTo(pt.x, pt.y);
+          jagged.push(pt);
         } else {
           const prev = bolt.points[idx - 1];
-          const midX = (prev.x + pt.x) / 2 + (Math.random() - 0.5) * 20;
-          const midY = (prev.y + pt.y) / 2 + (Math.random() - 0.5) * 20;
-          ctx.lineTo(midX, midY);
-          ctx.lineTo(pt.x, pt.y);
+          const mid1X = prev.x + (pt.x - prev.x) * 0.35 + (Math.random() - 0.5) * 22;
+          const mid1Y = prev.y + (pt.y - prev.y) * 0.35 + (Math.random() - 0.5) * 22;
+          const mid2X = prev.x + (pt.x - prev.x) * 0.7 + (Math.random() - 0.5) * 22;
+          const mid2Y = prev.y + (pt.y - prev.y) * 0.7 + (Math.random() - 0.5) * 22;
+          jagged.push({ x: mid1X, y: mid1Y }, { x: mid2X, y: mid2Y }, pt);
         }
       });
+
+      // Outer violet/cyan electric glow aura
+      ctx.strokeStyle = bolt.color;
+      ctx.shadowColor = bolt.color;
+      ctx.shadowBlur = 16;
+      ctx.lineWidth = 7.5;
+      ctx.beginPath();
+      jagged.forEach((pt, i) => (i === 0 ? ctx.moveTo(pt.x, pt.y) : ctx.lineTo(pt.x, pt.y)));
       ctx.stroke();
 
+      // White-hot inner lightning filament
       ctx.strokeStyle = '#ffffff';
-      ctx.lineWidth = 1.4;
+      ctx.lineWidth = 2.2;
       ctx.stroke();
+
+      // Bright electric spark node at each struck enemy
+      for (let i = 1; i < bolt.points.length; i++) {
+        const pt = bolt.points[i];
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.arc(pt.x, pt.y, 6 * alpha, 0, Math.PI * 2);
+        ctx.fill();
+      }
       ctx.restore();
     }
   }
@@ -2777,9 +3158,23 @@ export class SurvivalGameEngine {
     for (const s of this.shockwaves) {
       const alpha = Math.max(0, s.life / s.maxLife);
       ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
       ctx.globalAlpha = alpha;
+
+      // Soft translucent radial energy fill inside expanding shockwave
+      const grad = ctx.createRadialGradient(s.x, s.y, s.radius * 0.55, s.x, s.y, s.radius);
+      grad.addColorStop(0, 'rgba(255,255,255,0)');
+      grad.addColorStop(1, s.color);
+      ctx.fillStyle = grad;
+      ctx.globalAlpha = alpha * 0.24;
+      ctx.beginPath();
+      ctx.arc(s.x, s.y, s.radius, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Crisp outer wave ring
+      ctx.globalAlpha = alpha * 0.92;
       ctx.strokeStyle = s.color;
-      ctx.lineWidth = s.lineWidth;
+      ctx.lineWidth = s.lineWidth * (0.6 + alpha * 0.6);
       ctx.beginPath();
       ctx.arc(s.x, s.y, s.radius, 0, Math.PI * 2);
       ctx.stroke();
@@ -2789,12 +3184,46 @@ export class SurvivalGameEngine {
 
   private drawParticles(ctx: CanvasRenderingContext2D): void {
     for (const p of this.particles) {
+      const alpha = Math.max(0, p.life / p.maxLife);
       ctx.save();
-      ctx.globalAlpha = Math.max(0, p.life / p.maxLife);
-      ctx.fillStyle = p.color;
-      ctx.beginPath();
-      ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
-      ctx.fill();
+      ctx.globalAlpha = alpha;
+      if (p.shape === 'spark') {
+        // Directional luminous speed streak
+        ctx.globalCompositeOperation = 'lighter';
+        const angle = Math.atan2(p.vy, p.vx);
+        const len = Math.max(5, Math.hypot(p.vx, p.vy) * 0.065) * (0.45 + alpha * 0.55);
+        ctx.translate(p.x, p.y);
+        ctx.rotate(angle);
+        ctx.strokeStyle = p.color;
+        ctx.lineWidth = Math.max(1.4, p.size * 0.72);
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(-len, 0);
+        ctx.lineTo(len * 0.4, 0);
+        ctx.stroke();
+      } else if (p.shape === 'star') {
+        // Crisp 4-point arcane/crit starburst flare
+        ctx.globalCompositeOperation = 'lighter';
+        const r = p.size * (1.4 + (1 - alpha) * 1.1);
+        ctx.translate(p.x, p.y);
+        ctx.fillStyle = p.color;
+        ctx.beginPath();
+        ctx.moveTo(0, -r * 1.6);
+        ctx.lineTo(r * 0.38, -r * 0.38);
+        ctx.lineTo(r * 1.6, 0);
+        ctx.lineTo(r * 0.38, r * 0.38);
+        ctx.lineTo(0, r * 1.6);
+        ctx.lineTo(-r * 0.38, r * 0.38);
+        ctx.lineTo(-r * 1.6, 0);
+        ctx.lineTo(-r * 0.38, -r * 0.38);
+        ctx.closePath();
+        ctx.fill();
+      } else {
+        ctx.fillStyle = p.color;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+        ctx.fill();
+      }
       ctx.restore();
     }
   }

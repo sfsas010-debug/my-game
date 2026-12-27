@@ -3,7 +3,13 @@ import { GameCanvas } from './components/GameCanvas';
 import { LobbyScreen } from './components/LobbyScreen';
 import { soundEngine } from './game/audio';
 import { HEROES, UPGRADES, getUpgradeCost } from './game/constants';
-import { computePendingIdleGold, loadSaveData, persistSaveData } from './game/storage';
+import {
+  computePendingIdleGold,
+  getUnlockedMaxStage,
+  loadSaveData,
+  persistSaveData,
+  resetSaveData,
+} from './game/storage';
 import type { HeroId, RunResult, SaveData, UpgradeId } from './game/types';
 
 export default function App() {
@@ -13,6 +19,7 @@ export default function App() {
     return loaded;
   });
   const [screen, setScreen] = useState<'lobby' | 'battle'>('lobby');
+  const [activeStage, setActiveStage] = useState<1 | 2 | 3>(() => save.selectedStage);
   const [runKey, setRunKey] = useState(0);
 
   useEffect(() => {
@@ -20,20 +27,44 @@ export default function App() {
     soundEngine.setEnabled(save.soundEnabled);
   }, [save]);
 
-  const handleStartRun = useCallback(() => {
+  const handleSelectStage = useCallback((stage: 1 | 2 | 3) => {
     soundEngine.playClick();
-    setRunKey((k) => k + 1);
-    setScreen('battle');
+    setSave((prev) => {
+      if (stage > getUnlockedMaxStage(prev.bestWave)) return prev;
+      return { ...prev, selectedStage: stage };
+    });
   }, []);
 
+  const handleStartRun = useCallback((stageOverride?: 1 | 2 | 3) => {
+    soundEngine.playClick();
+    setActiveStage(stageOverride ?? save.selectedStage);
+    setRunKey((k) => k + 1);
+    setScreen('battle');
+  }, [save.selectedStage]);
+
+  const handleResetSave = useCallback(() => {
+    soundEngine.playClick();
+    const fresh = resetSaveData(save.soundEnabled);
+    setSave(fresh);
+    setActiveStage(1);
+    setScreen('lobby');
+  }, [save.soundEnabled]);
+
   const handleRunFinished = useCallback((result: RunResult) => {
-    setSave((prev) => ({
-      ...prev,
-      gold: prev.gold + result.goldEarned,
-      bestWave: Math.max(prev.bestWave, result.waveReached),
-      totalKills: prev.totalKills + result.kills,
-      totalRuns: prev.totalRuns + 1,
-    }));
+    setSave((prev) => {
+      const nextBestWave = Math.max(prev.bestWave, result.waveReached);
+      const prevMax = getUnlockedMaxStage(prev.bestWave);
+      const nextMax = getUnlockedMaxStage(nextBestWave);
+      return {
+        ...prev,
+        gold: prev.gold + result.goldEarned,
+        bestWave: nextBestWave,
+        // Automatically select a newly unlocked stage so the player can re-deploy right away
+        selectedStage: nextMax > prevMax ? nextMax : prev.selectedStage,
+        totalKills: prev.totalKills + result.kills,
+        totalRuns: prev.totalRuns + 1,
+      };
+    });
   }, []);
 
   const handleBuyUpgrade = useCallback((id: UpgradeId) => {
@@ -102,6 +133,8 @@ export default function App() {
           <LobbyScreen
             save={save}
             onStartRun={handleStartRun}
+            onSelectStage={handleSelectStage}
+            onResetSave={handleResetSave}
             onBuyUpgrade={handleBuyUpgrade}
             onSelectHero={handleSelectHero}
             onUnlockHero={handleUnlockHero}
@@ -112,12 +145,13 @@ export default function App() {
           <GameCanvas
             key={runKey}
             save={save}
+            startStage={activeStage}
             onRunFinished={handleRunFinished}
             onExitToLobby={() => {
               soundEngine.playClick();
               setScreen('lobby');
             }}
-            onRetry={handleStartRun}
+            onRetry={(stage) => handleStartRun(stage)}
             onToggleSound={handleToggleSound}
           />
         )}

@@ -71,6 +71,7 @@ export interface SaveData {
   totalKills: number;
   totalRuns: number;
   selectedHero: HeroId;
+  selectedStage: 1 | 2 | 3;
   unlockedHeroes: HeroId[];
   upgrades: Record<UpgradeId, number>;
   lastIdleClaimAt: number;
@@ -116,6 +117,7 @@ export interface HudSnapshot {
 
 export interface RunResult {
   victory: boolean;
+  startStage: 1 | 2 | 3;
   waveReached: number;
   levelReached: number;
   kills: number;

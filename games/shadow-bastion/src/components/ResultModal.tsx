@@ -3,7 +3,7 @@ import type { RunResult } from '../game/types';
 
 interface ResultModalProps {
   result: RunResult;
-  onRetry: () => void;
+  onRetry: (stage: 1 | 2 | 3) => void;
   onReturnLobby: () => void;
 }
 
@@ -70,15 +70,25 @@ export function ResultModal({ result, onRetry, onReturnLobby }: ResultModalProps
           </div>
         </div>
 
-        <div className="mt-6 flex flex-col gap-2.5">
+        <div className="mt-6 flex flex-col gap-2">
           <button
             type="button"
-            onClick={onRetry}
+            onClick={() => onRetry(result.startStage)}
             className="w-full flex items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-amber-500 to-orange-500 py-3.5 font-black text-slate-950 shadow-lg shadow-amber-500/25 active:scale-[0.98] transition"
           >
             <RotateCcw className="w-4 h-4" />
-            바로 다시 도전
+            {result.startStage}막 다시 출정
           </button>
+          {result.startStage > 1 && (
+            <button
+              type="button"
+              onClick={() => onRetry(1)}
+              className="w-full flex items-center justify-center gap-2 rounded-2xl border border-sky-500/35 bg-sky-500/15 py-2.5 text-xs font-bold text-sky-200 hover:bg-sky-500/25 active:scale-[0.98] transition"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              1막부터 새로 출정
+            </button>
+          )}
           <button
             type="button"
             onClick={onReturnLobby}

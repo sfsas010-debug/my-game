@@ -7,6 +7,7 @@ import {
   LogOut,
   Pause,
   Play,
+  RotateCcw,
   Skull,
   Sparkles,
   Volume2,
@@ -16,15 +17,17 @@ import {
 import { MAX_WAVES, SKILLS } from '../game/constants';
 import { SurvivalGameEngine } from '../game/engine';
 import type { HudSnapshot, RunResult, SaveData, SkillChoice, SkillId } from '../game/types';
+import { STAGE_CONFIGS } from '../game/world';
 import { ResultModal } from './ResultModal';
 import { SkillIcon } from './SkillIcon';
 import { SkillModal } from './SkillModal';
 
 interface GameCanvasProps {
   save: SaveData;
+  startStage: 1 | 2 | 3;
   onRunFinished: (result: RunResult) => void;
   onExitToLobby: () => void;
-  onRetry: () => void;
+  onRetry: (stage: 1 | 2 | 3) => void;
   onToggleSound: () => void;
 }
 
@@ -38,6 +41,7 @@ interface JoystickVisual {
 
 export function GameCanvas({
   save,
+  startStage,
   onRunFinished,
   onExitToLobby,
   onRetry,
@@ -50,16 +54,17 @@ export function GameCanvas({
   const pointerIdRef = useRef<number | null>(null);
   const joystickOriginRef = useRef<{ x: number; y: number } | null>(null);
 
+  const initialStageCfg = STAGE_CONFIGS[startStage];
   const [hud, setHud] = useState<HudSnapshot>({
     hp: 130,
     maxHp: 130,
     exp: 0,
     expToNext: 26,
     level: 1,
-    wave: 1,
+    wave: initialStageCfg.startWave,
     waveProgress: 0,
-    stage: 1,
-    stageName: '황혼의 옛 마을',
+    stage: startStage,
+    stageName: initialStageCfg.name,
     portalActive: false,
     transition: null,
     kills: 0,
@@ -91,14 +96,19 @@ export function GameCanvas({
     const container = containerRef.current;
     if (!canvas || !container) return;
 
-    const engine = new SurvivalGameEngine(canvas, save, {
-      onHudUpdate: (snapshot) => setHud(snapshot),
-      onLevelUpChoices: (choices) => setSkillChoices(choices),
-      onRunFinished: (runResult) => {
-        setResult(runResult);
-        onRunFinished(runResult);
+    const engine = new SurvivalGameEngine(
+      canvas,
+      save,
+      {
+        onHudUpdate: (snapshot) => setHud(snapshot),
+        onLevelUpChoices: (choices) => setSkillChoices(choices),
+        onRunFinished: (runResult) => {
+          setResult(runResult);
+          onRunFinished(runResult);
+        },
       },
-    });
+      startStage,
+    );
     engineRef.current = engine;
 
     const updateSize = () => {
@@ -431,13 +441,17 @@ export function GameCanvas({
             type="button"
             onClick={() => engineRef.current?.triggerDash()}
             disabled={!dashReady}
-            aria-label="회피 대시"
+            aria-label="회피 대시 (Shift)"
+            title="회피 대시 (Shift / K)"
             className={`relative flex h-14 w-14 flex-col items-center justify-center rounded-full border-2 transition ${
               dashReady
                 ? 'border-sky-300 bg-gradient-to-br from-sky-500 to-indigo-600 text-white shadow-lg shadow-sky-500/35 active:scale-90'
                 : 'border-slate-700 bg-slate-950/85 text-slate-400'
             }`}
           >
+            <span className="absolute -top-2 rounded bg-slate-950/95 px-1.5 py-0.5 text-[8px] font-black tracking-wider text-sky-300 border border-sky-400/40">
+              SHIFT
+            </span>
             <Wind className="w-4 h-4" />
             <span className="text-[10px] font-black leading-tight mt-0.5 tabular-nums">
               {dashReady ? '회피' : `${hud.dashCooldown.toFixed(1)}s`}
@@ -449,13 +463,17 @@ export function GameCanvas({
             type="button"
             onClick={() => engineRef.current?.triggerUltimate()}
             disabled={!ultReady}
-            aria-label="궁극기 성광 심판"
+            aria-label="궁극기 성광 심판 (Space)"
+            title="궁극기 (Space)"
             className={`relative flex h-16 w-16 flex-col items-center justify-center rounded-full border-2 transition ${
               ultReady
                 ? 'border-amber-300 bg-gradient-to-br from-amber-400 to-orange-600 text-slate-950 animate-pulse-glow active:scale-90'
                 : 'border-slate-700 bg-slate-950/85 text-slate-400'
             }`}
           >
+            <span className="absolute -top-2 rounded bg-slate-950/95 px-1.5 py-0.5 text-[8px] font-black tracking-wider text-amber-300 border border-amber-400/40">
+              SPACE
+            </span>
             <Sparkles className="w-5 h-5" />
             <span className="text-[10px] font-black leading-tight mt-0.5">
               {ultReady ? '심판!' : `${hud.ultCharge}%`}
@@ -488,11 +506,26 @@ export function GameCanvas({
         <div className="absolute inset-0 z-30 flex items-center justify-center bg-black/75 backdrop-blur-sm px-6">
           <div className="w-full max-w-xs rounded-3xl border border-white/15 bg-[#121728] p-5 text-center shadow-2xl">
             <h3 className="text-xl font-black text-white">일시정지</h3>
-            <p className="text-xs text-slate-400 mt-1">
-              드래그/WASD 이동 · Shift 회피(대시) · Space 궁극기
-            </p>
+            <div className="mt-3 space-y-1.5 rounded-2xl border border-white/10 bg-slate-950/70 p-2.5 text-[11px] text-left">
+              <div className="flex justify-between">
+                <span className="text-slate-400">이동</span>
+                <span className="font-bold text-slate-200">WASD / 방향키 / 드래그</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-400">회피 대시</span>
+                <span className="font-bold text-sky-300">Shift / K</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-400">궁극기</span>
+                <span className="font-bold text-amber-300">Space</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-400">스킬 선택</span>
+                <span className="font-bold text-slate-200">1 · 2 · 3</span>
+              </div>
+            </div>
 
-            <div className="mt-5 flex flex-col gap-2.5">
+            <div className="mt-4 flex flex-col gap-2">
               <button
                 type="button"
                 onClick={togglePause}
@@ -500,6 +533,14 @@ export function GameCanvas({
               >
                 <Play className="w-4 h-4 fill-slate-950" />
                 전투 계속하기
+              </button>
+              <button
+                type="button"
+                onClick={() => onRetry(startStage)}
+                className="w-full flex items-center justify-center gap-2 rounded-2xl border border-sky-400/35 bg-sky-500/15 py-2.5 text-xs font-bold text-sky-200 active:scale-95 transition"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                {startStage}막 다시 출정
               </button>
               <button
                 type="button"

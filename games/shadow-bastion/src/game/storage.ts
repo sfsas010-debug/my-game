@@ -12,6 +12,12 @@ const DEFAULT_UPGRADES: Record<UpgradeId, number> = {
   idle_mine: 0,
 };
 
+export function getUnlockedMaxStage(bestWave: number): 1 | 2 | 3 {
+  if (bestWave >= 10) return 3;
+  if (bestWave >= 5) return 2;
+  return 1;
+}
+
 export function createInitialSave(): SaveData {
   return {
     gold: 120,
@@ -19,6 +25,7 @@ export function createInitialSave(): SaveData {
     totalKills: 0,
     totalRuns: 0,
     selectedHero: 'knight',
+    selectedStage: 1,
     unlockedHeroes: ['knight'],
     upgrades: { ...DEFAULT_UPGRADES },
     lastIdleClaimAt: Date.now() - 45_000, // Start with a tiny welcoming idle stash
@@ -32,9 +39,18 @@ export function loadSaveData(): SaveData {
     if (!raw) return createInitialSave();
     const parsed = JSON.parse(raw) as Partial<SaveData>;
     const initial = createInitialSave();
+    const bestWave = typeof parsed.bestWave === 'number' ? parsed.bestWave : 0;
+    const maxStage = getUnlockedMaxStage(bestWave);
+    const rawStage = parsed.selectedStage;
+    const selectedStage =
+      rawStage === 1 || rawStage === 2 || rawStage === 3
+        ? (Math.min(rawStage, maxStage) as 1 | 2 | 3)
+        : 1;
     return {
       ...initial,
       ...parsed,
+      bestWave,
+      selectedStage,
       upgrades: {
         ...DEFAULT_UPGRADES,
         ...(parsed.upgrades ?? {}),
@@ -59,6 +75,13 @@ export function persistSaveData(data: SaveData): void {
   } catch {
     // Ignore storage quota or private-mode restrictions
   }
+}
+
+export function resetSaveData(keepSound = true): SaveData {
+  const fresh = createInitialSave();
+  fresh.soundEnabled = keepSound;
+  persistSaveData(fresh);
+  return fresh;
 }
 
 export function computePendingIdleGold(save: SaveData, now = Date.now()): {
