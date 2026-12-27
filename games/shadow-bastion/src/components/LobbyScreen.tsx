@@ -14,9 +14,10 @@ import {
   VolumeX,
 } from 'lucide-react';
 import { HEROES, HERO_LIST, MAX_WAVES, SKILLS, UPGRADE_LIST, getUpgradeCost } from '../game/constants';
+import { HERO_SPRITE_URL, spriteBank } from '../game/sprites';
 import { computePendingIdleGold } from '../game/storage';
 import type { HeroId, SaveData, UpgradeId } from '../game/types';
-import { SkillIcon, UpgradeIcon } from './SkillIcon';
+import { UpgradeIcon } from './SkillIcon';
 
 interface LobbyScreenProps {
   save: SaveData;
@@ -42,6 +43,7 @@ export function LobbyScreen({
   const [claimToast, setClaimToast] = useState<string | null>(null);
 
   useEffect(() => {
+    spriteBank.preloadAll();
     const id = window.setInterval(() => setNow(Date.now()), 1000);
     return () => window.clearInterval(id);
   }, []);
@@ -105,19 +107,19 @@ export function LobbyScreen({
         {/* Hero Pedestal Card */}
         <div className="relative rounded-2xl border border-white/10 bg-gradient-to-br from-slate-900/95 via-[#13192c] to-slate-950/95 p-3.5 shadow-xl">
           <div className="flex items-center gap-3.5">
-            {/* Hero Emblem */}
-            <div className="relative flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl border-2 bg-slate-950 animate-float-slow"
+            {/* Hero Chibi Portrait */}
+            <div
+              className="relative flex h-20 w-20 shrink-0 items-center justify-center rounded-2xl border-2 bg-gradient-to-b from-slate-900 to-slate-950 overflow-visible"
               style={{
-                borderColor: hero.accentColor,
-                boxShadow: `0 0 22px ${hero.accentColor}38`,
+                borderColor: `${hero.accentColor}cc`,
+                boxShadow: `0 0 26px ${hero.accentColor}40, inset 0 0 18px ${hero.accentColor}20`,
               }}
             >
-              <div
-                className="flex h-10 w-10 items-center justify-center rounded-xl"
-                style={{ backgroundColor: `${hero.accentColor}24`, color: hero.accentColor }}
-              >
-                <SkillIcon id={hero.startSkill} className="w-6 h-6" />
-              </div>
+              <img
+                src={HERO_SPRITE_URL[hero.id]}
+                alt={hero.name}
+                className="h-[88px] w-[88px] max-w-none object-contain drop-shadow-[0_6px_12px_rgba(0,0,0,0.75)] animate-float-slow pointer-events-none"
+              />
             </div>
 
             <div className="min-w-0 flex-1">
@@ -283,14 +285,19 @@ export function LobbyScreen({
                     <div className="flex items-start justify-between gap-3">
                       <div className="flex items-start gap-3 min-w-0">
                         <div
-                          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border"
+                          className="relative flex h-14 w-14 shrink-0 items-center justify-center rounded-xl border overflow-hidden"
                           style={{
                             borderColor: `${h.accentColor}77`,
-                            backgroundColor: `${h.accentColor}20`,
-                            color: h.accentColor,
+                            backgroundColor: `${h.accentColor}1a`,
                           }}
                         >
-                          <SkillIcon id={h.startSkill} className="w-5 h-5" />
+                          <img
+                            src={HERO_SPRITE_URL[h.id]}
+                            alt={h.name}
+                            className={`h-14 w-14 object-contain transition ${
+                              unlocked ? 'drop-shadow-[0_4px_8px_rgba(0,0,0,0.7)]' : 'opacity-45 grayscale'
+                            }`}
+                          />
                         </div>
                         <div className="min-w-0">
                           <div className="flex items-center gap-1.5">

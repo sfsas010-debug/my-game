@@ -1,5 +1,6 @@
 import { soundEngine } from './audio';
 import { ALL_SKILL_IDS, BOSS_NAMES, HEROES, MAX_WAVES, SKILLS } from './constants';
+import { spriteBank, type SpriteKey } from './sprites';
 import type { HudSnapshot, Rarity, RunResult, SaveData, SkillChoice, SkillId } from './types';
 
 type EnemyKind = 'slime' | 'goblin' | 'archer' | 'golem' | 'wraith' | 'boss';
@@ -125,6 +126,8 @@ export class SurvivalGameEngine {
   private px = 0;
   private py = 0;
   private pFacing = 0;
+  private pFlipX = false;
+  private pWalkTime = 0;
   private hp = 130;
   private maxHp = 130;
   private invulnTimer = 0;
@@ -192,6 +195,7 @@ export class SurvivalGameEngine {
   }
 
   private initRun(): void {
+    spriteBank.preloadAll();
     const hero = HEROES[this.save.selectedHero];
     const hpBonus = this.save.upgrades.health * 25;
     this.maxHp = hero.baseHp + hpBonus;
@@ -472,6 +476,12 @@ export class SurvivalGameEngine {
       this.px += moveX * moveSpeed * dt;
       this.py += moveY * moveSpeed * dt;
       this.pFacing = Math.atan2(moveY, moveX);
+      if (Math.abs(moveX) > 0.08) {
+        this.pFlipX = moveX < 0;
+      }
+      this.pWalkTime += dt * 11;
+    } else {
+      this.pWalkTime = 0;
     }
 
     // Clamp inside bastion arena circle
@@ -1778,86 +1788,108 @@ export class SurvivalGameEngine {
   }
 
   private drawEnemies(ctx: CanvasRenderingContext2D): void {
-    for (const e of this.enemies) {
-      const wobble = Math.sin(this.animTime * 8 + e.phaseOffset) * 1.4;
+    // Y-sort enemies so lower characters naturally overlap higher ones in 3/4 view
+    const sorted = [...this.enemies].sort((a, b) => a.y - b.y);
+
+    for (const e of sorted) {
       const isFlash = e.hitFlash > 0;
       const isSlowed = e.slowTimer > 0;
 
       // Ground shadow
-      ctx.fillStyle = 'rgba(0,0,0,0.42)';
+      ctx.fillStyle = 'rgba(0,0,0,0.46)';
       ctx.beginPath();
-      ctx.ellipse(e.x, e.y + e.radius * 0.78, e.radius * 0.85, e.radius * 0.36, 0, 0, Math.PI * 2);
+      ctx.ellipse(
+        e.x,
+        e.y + e.radius * 0.85,
+        e.radius * (e.kind === 'boss' ? 1.05 : 0.95),
+        e.radius * 0.38,
+        0,
+        0,
+        Math.PI * 2,
+      );
       ctx.fill();
 
-      ctx.save();
-      ctx.translate(e.x, e.y + wobble);
-
-      const bodyColor = isFlash ? '#ffffff' : isSlowed ? '#38bdf8' : e.color;
-      ctx.fillStyle = bodyColor;
-      ctx.strokeStyle = isFlash ? '#ffffff' : e.accent;
-      ctx.lineWidth = e.kind === 'boss' ? 3.5 : 2;
-
-      if (e.kind === 'slime') {
-        ctx.beginPath();
-        ctx.ellipse(0, 2, e.radius * 1.05, e.radius * 0.86, 0, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
-      } else if (e.kind === 'golem') {
-        const r = e.radius;
-        ctx.beginPath();
-        for (let k = 0; k < 6; k++) {
-          const a = (k / 6) * Math.PI * 2;
-          const px = Math.cos(a) * r;
-          const py = Math.sin(a) * r;
-          if (k === 0) ctx.moveTo(px, py);
-          else ctx.lineTo(px, py);
-        }
-        ctx.closePath();
-        ctx.fill();
-        ctx.stroke();
-      } else if (e.kind === 'boss') {
-        // Glowing boss aura
-        const aura = ctx.createRadialGradient(0, 0, e.radius * 0.5, 0, 0, e.radius * 1.65);
-        aura.addColorStop(0, 'rgba(244, 63, 94, 0.38)');
+      // Boss pulsing crimson aura
+      if (e.kind === 'boss') {
+        const pulse = 1.6 + Math.sin(this.animTime * 4) * 0.12;
+        const aura = ctx.createRadialGradient(e.x, e.y, e.radius * 0.4, e.x, e.y, e.radius * pulse);
+        aura.addColorStop(0, 'rgba(244, 63, 94, 0.42)');
         aura.addColorStop(1, 'rgba(244, 63, 94, 0)');
         ctx.fillStyle = aura;
         ctx.beginPath();
-        ctx.arc(0, 0, e.radius * 1.65, 0, Math.PI * 2);
+        ctx.arc(e.x, e.y, e.radius * pulse, 0, Math.PI * 2);
         ctx.fill();
+      }
 
-        ctx.fillStyle = bodyColor;
+      // Frost slowed indicator ring
+      if (isSlowed) {
+        ctx.strokeStyle = 'rgba(103, 232, 249, 0.72)';
+        ctx.lineWidth = 2;
         ctx.beginPath();
-        ctx.arc(0, 0, e.radius, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
-
-        // Crown horns
-        ctx.fillStyle = '#fbbf24';
-        ctx.beginPath();
-        ctx.moveTo(-22, -e.radius + 8);
-        ctx.lineTo(-14, -e.radius - 14);
-        ctx.lineTo(-4, -e.radius + 2);
-        ctx.lineTo(0, -e.radius - 18);
-        ctx.lineTo(4, -e.radius + 2);
-        ctx.lineTo(14, -e.radius - 14);
-        ctx.lineTo(22, -e.radius + 8);
-        ctx.closePath();
-        ctx.fill();
-      } else {
-        ctx.beginPath();
-        ctx.arc(0, 0, e.radius, 0, Math.PI * 2);
-        ctx.fill();
+        ctx.ellipse(e.x, e.y + e.radius * 0.72, e.radius * 1.15, e.radius * 0.48, 0, 0, Math.PI * 2);
         ctx.stroke();
       }
 
-      // Glowing eyes
-      if (!isFlash) {
-        ctx.fillStyle = e.kind === 'boss' ? '#fef08a' : '#f8fafc';
-        const eyeDist = e.radius * 0.34;
-        const eyeSize = e.kind === 'boss' ? 5 : 2.5;
+      const spriteKey = `enemy_${e.kind}` as SpriteKey;
+      const sprite = spriteBank.get(spriteKey);
+
+      ctx.save();
+      // Character-specific animation feel
+      let bobY = 0;
+      let scaleX = 1;
+      let scaleY = 1;
+      let tilt = 0;
+
+      if (e.kind === 'slime') {
+        const s = Math.sin(this.animTime * 7.5 + e.phaseOffset);
+        scaleX = 1 + s * 0.09;
+        scaleY = 1 - s * 0.09;
+        bobY = -Math.max(0, -s) * 4;
+      } else if (e.kind === 'wraith') {
+        bobY = Math.sin(this.animTime * 4.5 + e.phaseOffset) * 5 - 3;
+      } else if (e.kind === 'boss') {
+        const breath = Math.sin(this.animTime * 3.8);
+        scaleX = 1 + breath * 0.03;
+        scaleY = 1 - breath * 0.025;
+        bobY = breath * 3;
+      } else {
+        const step = Math.sin(this.animTime * 10 + e.phaseOffset);
+        bobY = -Math.abs(step) * 3.5;
+        tilt = step * 0.06;
+      }
+
+      // Face toward player (original sprites face right except boss dragon faces left)
+      const playerIsLeft = this.px < e.x;
+      const flipX = e.kind === 'boss' ? !playerIsLeft : playerIsLeft;
+
+      ctx.translate(e.x, e.y + bobY);
+      if (tilt !== 0) ctx.rotate(tilt);
+      ctx.scale(flipX ? -scaleX : scaleX, scaleY);
+
+      if (sprite) {
+        const drawSize =
+          e.kind === 'boss'
+            ? 136
+            : e.kind === 'golem'
+              ? 78
+              : e.kind === 'archer' || e.kind === 'wraith'
+                ? 60
+                : e.kind === 'goblin'
+                  ? 54
+                  : 48;
+        const half = drawSize / 2;
+        ctx.drawImage(sprite.image, -half, -half - drawSize * 0.06, drawSize, drawSize);
+
+        if (isFlash && sprite.flashCanvas) {
+          ctx.globalAlpha = 0.78;
+          ctx.drawImage(sprite.flashCanvas, -half, -half - drawSize * 0.06, drawSize, drawSize);
+          ctx.globalAlpha = 1;
+        }
+      } else {
+        // Fallback silhouette while image loads
+        ctx.fillStyle = isFlash ? '#ffffff' : isSlowed ? '#38bdf8' : e.color;
         ctx.beginPath();
-        ctx.arc(-eyeDist, -2, eyeSize, 0, Math.PI * 2);
-        ctx.arc(eyeDist, -2, eyeSize, 0, Math.PI * 2);
+        ctx.arc(0, 0, e.radius, 0, Math.PI * 2);
         ctx.fill();
       }
 
@@ -1865,9 +1897,9 @@ export class SurvivalGameEngine {
 
       // Mini HP bar for damaged non-boss enemies
       if (e.kind !== 'boss' && e.hp < e.maxHp) {
-        const bw = e.radius * 2;
+        const bw = Math.max(28, e.radius * 1.9);
         const bx = e.x - bw / 2;
-        const by = e.y - e.radius - 10;
+        const by = e.y - e.radius - 18;
         ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
         ctx.fillRect(bx, by, bw, 4);
         ctx.fillStyle = '#f43f5e';
@@ -1887,54 +1919,62 @@ export class SurvivalGameEngine {
     ctx.arc(this.px, this.py, this.getPickupRadius(), 0, Math.PI * 2);
     ctx.stroke();
 
-    // Hero glow aura
-    const glow = ctx.createRadialGradient(this.px, this.py, 4, this.px, this.py, 42);
+    // Hero glowing ground aura
+    const glow = ctx.createRadialGradient(this.px, this.py, 4, this.px, this.py, 46);
     glow.addColorStop(0, `${hero.accentColor}44`);
     glow.addColorStop(1, 'rgba(0,0,0,0)');
     ctx.fillStyle = glow;
     ctx.beginPath();
-    ctx.arc(this.px, this.py, 42, 0, Math.PI * 2);
+    ctx.arc(this.px, this.py, 46, 0, Math.PI * 2);
     ctx.fill();
 
-    // Shadow
-    ctx.fillStyle = 'rgba(0,0,0,0.48)';
+    // Ground shadow
+    ctx.fillStyle = 'rgba(0,0,0,0.52)';
     ctx.beginPath();
-    ctx.ellipse(this.px, this.py + 15, 16, 7, 0, 0, Math.PI * 2);
+    ctx.ellipse(this.px, this.py + 21, 20, 8, 0, 0, Math.PI * 2);
     ctx.fill();
+
+    const spriteKey = `hero_${this.save.selectedHero}` as SpriteKey;
+    const sprite = spriteBank.get(spriteKey);
 
     ctx.save();
-    ctx.translate(this.px, this.py);
+    const isMoving = this.pWalkTime > 0;
+    const bobY = isMoving
+      ? -Math.abs(Math.sin(this.pWalkTime)) * 4.5
+      : Math.sin(this.animTime * 3.6) * 1.6;
+    const tilt = isMoving ? Math.sin(this.pWalkTime) * 0.065 : 0;
+    const breathScale = isMoving ? 1 : 1 + Math.sin(this.animTime * 3.6) * 0.025;
 
-    // Cloak / Mantle
-    ctx.fillStyle = blink ? '#f43f5e' : '#1e293b';
-    ctx.strokeStyle = hero.accentColor;
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.arc(0, 0, 17, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
+    ctx.translate(this.px, this.py + bobY - 4);
+    if (tilt !== 0) ctx.rotate(tilt);
+    ctx.scale(this.pFlipX ? -1 : 1, breathScale);
 
-    // Inner crest
-    ctx.fillStyle = blink ? '#fecdd3' : hero.secondaryColor;
-    ctx.beginPath();
-    ctx.arc(0, 0, 7.5, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Facing pointer / visor gleam
-    const fx = Math.cos(this.pFacing) * 11;
-    const fy = Math.sin(this.pFacing) * 11;
-    ctx.fillStyle = '#ffffff';
-    ctx.beginPath();
-    ctx.arc(fx, fy, 3.2, 0, Math.PI * 2);
-    ctx.fill();
+    if (sprite) {
+      const drawSize = 68;
+      const half = drawSize / 2;
+      ctx.drawImage(sprite.image, -half, -half, drawSize, drawSize);
+      if (blink && sprite.flashCanvas) {
+        ctx.globalAlpha = 0.72;
+        ctx.drawImage(sprite.flashCanvas, -half, -half, drawSize, drawSize);
+        ctx.globalAlpha = 1;
+      }
+    } else {
+      ctx.fillStyle = blink ? '#f43f5e' : '#1e293b';
+      ctx.strokeStyle = hero.accentColor;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(0, 0, 17, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
 
     ctx.restore();
 
     // Compact HP bar below hero
-    const bw = 42;
+    const bw = 46;
     const bx = this.px - bw / 2;
-    const by = this.py + 23;
-    ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
+    const by = this.py + 28;
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
     ctx.fillRect(bx, by, bw, 5);
     const hpPct = Math.max(0, this.hp / this.maxHp);
     ctx.fillStyle = hpPct > 0.35 ? '#22c55e' : '#ef4444';
