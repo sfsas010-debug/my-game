@@ -1,3 +1,5 @@
+import { spriteBank } from './sprites';
+
 export type DungeonTheme = 'village' | 'castle' | 'sanctum';
 
 export interface StageConfig {
@@ -22,6 +24,7 @@ export type StructureKind =
   | 'castle_wall'
   | 'tower'
   | 'castle_gate'
+  | 'ruin_arch'
   | 'well'
   | 'tree'
   | 'brazier'
@@ -188,6 +191,15 @@ export function createDungeonWorld(stage: 1 | 2 | 3): DungeonWorld {
       [1160, 910],
     ];
     trees.forEach(([x, y], idx) => add('tree', x, y, 76, 76, true, undefined, idx));
+
+    // Scenic mossy stone ruin arches framing the old village lanes
+    const ruins: Array<[number, number]> = [
+      [-260, -560],
+      [260, -560],
+      [-270, 520],
+      [270, 520],
+    ];
+    ruins.forEach(([x, y], idx) => add('ruin_arch', x, y, 92, 62, false, undefined, idx));
   } else if (stage === 2) {
     // === STAGE 2: SHADOW CASTLE COURTYARD ===
     // Grand northern inner castle gate leading to Stage 3
@@ -362,39 +374,73 @@ export function drawDungeonGround(
   const startY = Math.floor((camCenterY - viewH / 2) / tile) * tile - tile;
   const endY = camCenterY + viewH / 2 + tile;
 
-  // Base terrain tiles (grass/earth for Village, flagstones for Castle, obsidian for Sanctum)
-  for (let x = startX; x <= endX; x += tile) {
-    for (let y = startY; y <= endY; y += tile) {
-      if (
-        x + tile < -config.worldHalfW ||
-        x > config.worldHalfW ||
-        y + tile < -config.worldHalfH ||
-        y > config.worldHalfH
-      ) {
-        continue;
-      }
-      const hash = Math.abs((x * 17 + y * 31) % 17);
-      ctx.fillStyle = hash < 4 ? config.tileColors[0] : hash < 11 ? config.tileColors[1] : config.tileColors[2];
-      ctx.fillRect(x, y, tile, tile);
+  const groundImg = spriteBank.getGroundTile(config.theme);
+  if (groundImg) {
+    // Tile seamless hand-painted ground texture across the visible arena bounds
+    const texSize = 360;
+    const minX = Math.max(-config.worldHalfW, Math.floor((camCenterX - viewW / 2) / texSize) * texSize - texSize);
+    const maxX = Math.min(config.worldHalfW, camCenterX + viewW / 2 + texSize);
+    const minY = Math.max(-config.worldHalfH, Math.floor((camCenterY - viewH / 2) / texSize) * texSize - texSize);
+    const maxY = Math.min(config.worldHalfH, camCenterY + viewH / 2 + texSize);
 
-      // Subtle grass tufts in village or masonry cracks in castle/sanctum
-      if (config.theme === 'village') {
-        if (hash === 2 || hash === 9) {
-          ctx.fillStyle = 'rgba(74, 222, 128, 0.08)';
-          ctx.fillRect(x + 16, y + 22, 6, 3);
-          ctx.fillRect(x + 20, y + 18, 4, 4);
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(-config.worldHalfW, -config.worldHalfH, config.worldHalfW * 2, config.worldHalfH * 2);
+    ctx.clip();
+    for (let x = minX; x < maxX; x += texSize) {
+      for (let y = minY; y < maxY; y += texSize) {
+        ctx.drawImage(groundImg, x, y, texSize + 1, texSize + 1);
+      }
+    }
+    // Moody twilight dark-fantasy wash so heroes, enemies, and spell effects pop crisply
+    ctx.fillStyle =
+      config.theme === 'village'
+        ? 'rgba(9, 14, 15, 0.44)'
+        : config.theme === 'castle'
+          ? 'rgba(8, 12, 22, 0.42)'
+          : 'rgba(14, 7, 13, 0.34)';
+    ctx.fillRect(-config.worldHalfW, -config.worldHalfH, config.worldHalfW * 2, config.worldHalfH * 2);
+    ctx.restore();
+  } else {
+    // Procedural fallback while texture finishes loading
+    for (let x = startX; x <= endX; x += tile) {
+      for (let y = startY; y <= endY; y += tile) {
+        if (
+          x + tile < -config.worldHalfW ||
+          x > config.worldHalfW ||
+          y + tile < -config.worldHalfH ||
+          y > config.worldHalfH
+        ) {
+          continue;
         }
-      } else {
-        ctx.strokeStyle = 'rgba(148, 163, 184, 0.06)';
-        ctx.lineWidth = 1;
-        ctx.strokeRect(x, y, tile, tile);
+        const hash = Math.abs((x * 17 + y * 31) % 17);
+        ctx.fillStyle = hash < 4 ? config.tileColors[0] : hash < 11 ? config.tileColors[1] : config.tileColors[2];
+        ctx.fillRect(x, y, tile, tile);
+
+        if (config.theme === 'village') {
+          if (hash === 2 || hash === 9) {
+            ctx.fillStyle = 'rgba(74, 222, 128, 0.08)';
+            ctx.fillRect(x + 16, y + 22, 6, 3);
+            ctx.fillRect(x + 20, y + 18, 4, 4);
+          }
+        } else {
+          ctx.strokeStyle = 'rgba(148, 163, 184, 0.06)';
+          ctx.lineWidth = 1;
+          ctx.strokeRect(x, y, tile, tile);
+        }
       }
     }
   }
 
-  // Cobblestone Crossroads & Central Plaza
+  // Cobblestone Crossroads & Central Plaza (semi-transparent stone overlay blending over textured ground)
   ctx.save();
-  ctx.fillStyle = config.roadColor;
+  ctx.fillStyle = groundImg
+    ? config.theme === 'sanctum'
+      ? 'rgba(40, 18, 28, 0.56)'
+      : config.theme === 'castle'
+        ? 'rgba(30, 38, 56, 0.48)'
+        : 'rgba(36, 34, 34, 0.52)'
+    : config.roadColor;
   // North-South grand avenue (from south up to castle gate/portal)
   ctx.fillRect(-92, -config.worldHalfH + 140, 184, config.worldHalfH * 2 - 220);
   // East-West village/courtyard road
@@ -472,7 +518,7 @@ export function drawDungeonStructures(
   viewH: number,
   animTime: number,
 ): void {
-  const cullMargin = 280;
+  const cullMargin = 320;
   const visible = world.structures
     .filter(
       (s) =>
@@ -495,6 +541,9 @@ export function drawDungeonStructures(
       case 'castle_gate':
         drawCastleGate(ctx, s, world.config.theme);
         break;
+      case 'ruin_arch':
+        drawRuinArch(ctx, s);
+        break;
       case 'well':
         drawVillageWell(ctx, s);
         break;
@@ -514,44 +563,82 @@ export function drawDungeonStructures(
   }
 }
 
+function drawGroundedProp(
+  ctx: CanvasRenderingContext2D,
+  img: HTMLImageElement,
+  cx: number,
+  footY: number,
+  drawW: number,
+  drawH: number,
+  flipX = false,
+  swayRad = 0,
+): void {
+  ctx.save();
+  ctx.translate(cx, footY);
+  if (swayRad !== 0) ctx.rotate(swayRad);
+  if (flipX) ctx.scale(-1, 1);
+  ctx.drawImage(img, -drawW / 2, -drawH, drawW, drawH);
+  ctx.restore();
+}
+
 function drawMedievalHouse(ctx: CanvasRenderingContext2D, s: WorldStructure, animTime: number): void {
+  const variant = s.variant ?? 0;
+  const propKey = variant % 2 === 0 ? 'prop_house_red' : 'prop_house_blue';
+  const img = spriteBank.getProp(propKey);
+
+  if (img) {
+    const drawW = Math.max(s.w * 1.38, 250);
+    const drawH = drawW;
+    const footY = s.y + s.h * 0.56;
+
+    // Grounded ambient shadow under cottage footprint
+    ctx.fillStyle = 'rgba(0,0,0,0.42)';
+    ctx.beginPath();
+    ctx.ellipse(s.x, s.y + s.h * 0.28, s.w * 0.58, s.h * 0.42, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Subtle warm window hearth glow
+    const flicker = 0.2 + Math.sin(animTime * 4.5 + s.id) * 0.05;
+    const hearth = ctx.createRadialGradient(s.x, s.y + 8, 10, s.x, s.y + 8, s.w * 0.72);
+    hearth.addColorStop(0, `rgba(251, 191, 36, ${flicker})`);
+    hearth.addColorStop(1, 'rgba(251, 191, 36, 0)');
+    ctx.fillStyle = hearth;
+    ctx.beginPath();
+    ctx.arc(s.x, s.y + 8, s.w * 0.72, 0, Math.PI * 2);
+    ctx.fill();
+
+    const flipX = variant % 4 >= 2;
+    drawGroundedProp(ctx, img, s.x, footY, drawW, drawH, flipX);
+
+    // Gentle chimney smoke puffs rising above cottage roof
+    const chX = s.x + (flipX ? 28 : -28);
+    const chY = footY - drawH * 0.76;
+    for (let p = 0; p < 3; p++) {
+      const phase = (animTime * 0.45 + s.id * 0.37 + p * 0.33) % 1;
+      const sx = chX + Math.sin(phase * 4 + s.id) * 10 + phase * 16;
+      const sy = chY - phase * 42;
+      ctx.fillStyle = `rgba(203, 213, 225, ${(1 - phase) * 0.22})`;
+      ctx.beginPath();
+      ctx.arc(sx, sy, 5 + phase * 10, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    return;
+  }
+
+  // Procedural fallback while sprite loads
   const x = s.x - s.w / 2;
   const y = s.y - s.h / 2;
   const roofH = s.h * 0.68;
 
-  // Ground drop shadow
   ctx.fillStyle = 'rgba(0,0,0,0.45)';
   ctx.fillRect(x + 10, y + 14, s.w + 4, s.h + 4);
 
-  // Stone/Timber lower wall facade
   ctx.fillStyle = '#3c3631';
   ctx.fillRect(x, y + s.h * 0.42, s.w, s.h * 0.58);
   ctx.strokeStyle = '#1f1a17';
   ctx.lineWidth = 3;
   ctx.strokeRect(x, y + s.h * 0.42, s.w, s.h * 0.58);
 
-  // Timber framing beams
-  ctx.fillStyle = '#291e16';
-  ctx.fillRect(x + 6, y + s.h * 0.42, 7, s.h * 0.58);
-  ctx.fillRect(x + s.w - 13, y + s.h * 0.42, 7, s.h * 0.58);
-  ctx.fillRect(x + s.w / 2 - 4, y + s.h * 0.42, 8, s.h * 0.58);
-
-  // Warm lantern-lit medieval windows
-  const flicker = 0.85 + Math.sin(animTime * 5 + s.id) * 0.12;
-  ctx.fillStyle = `rgba(251, 191, 36, ${flicker})`;
-  ctx.fillRect(x + 26, y + s.h * 0.62, 24, 22);
-  ctx.fillRect(x + s.w - 50, y + s.h * 0.62, 24, 22);
-  ctx.strokeStyle = '#291e16';
-  ctx.lineWidth = 2;
-  ctx.strokeRect(x + 26, y + s.h * 0.62, 24, 22);
-  ctx.strokeRect(x + s.w - 50, y + s.h * 0.62, 24, 22);
-
-  // Wooden front door
-  ctx.fillStyle = '#451a03';
-  ctx.fillRect(x + s.w / 2 - 14, y + s.h * 0.62, 28, s.h * 0.38);
-  ctx.strokeRect(x + s.w / 2 - 14, y + s.h * 0.62, 28, s.h * 0.38);
-
-  // Pitched medieval tiled roof (overhanging)
   const roofColor = s.roofColor ?? '#7c2d12';
   ctx.fillStyle = roofColor;
   ctx.beginPath();
@@ -561,45 +648,7 @@ function drawMedievalHouse(ctx: CanvasRenderingContext2D, s: WorldStructure, ani
   ctx.lineTo(x + s.w + 10, y + roofH);
   ctx.closePath();
   ctx.fill();
-  ctx.strokeStyle = '#181214';
-  ctx.lineWidth = 3;
   ctx.stroke();
-
-  // Roof ridge highlight & shingle rows
-  ctx.strokeStyle = 'rgba(255,255,255,0.14)';
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.moveTo(x + 16, y - 12);
-  ctx.lineTo(x + s.w - 16, y - 12);
-  ctx.stroke();
-
-  ctx.strokeStyle = 'rgba(0,0,0,0.28)';
-  ctx.lineWidth = 1.5;
-  for (let row = 1; row <= 3; row++) {
-    const ry = y - 10 + (roofH + 8) * (row / 4);
-    ctx.beginPath();
-    ctx.moveTo(x, ry);
-    ctx.lineTo(x + s.w, ry);
-    ctx.stroke();
-  }
-
-  // Stone chimney + gentle drifting smoke puffs
-  const chX = x + s.w - 42;
-  const chY = y - 24;
-  ctx.fillStyle = '#475569';
-  ctx.fillRect(chX, chY, 20, 26);
-  ctx.strokeStyle = '#1e293b';
-  ctx.strokeRect(chX, chY, 20, 26);
-
-  for (let p = 0; p < 3; p++) {
-    const phase = (animTime * 0.55 + s.id * 0.4 + p * 0.33) % 1;
-    const sx = chX + 10 + Math.sin(phase * 4 + s.id) * 10 + phase * 14;
-    const sy = chY - phase * 34;
-    ctx.fillStyle = `rgba(203, 213, 225, ${(1 - phase) * 0.25})`;
-    ctx.beginPath();
-    ctx.arc(sx, sy, 5 + phase * 9, 0, Math.PI * 2);
-    ctx.fill();
-  }
 }
 
 function drawCastleWall(ctx: CanvasRenderingContext2D, s: WorldStructure, theme: DungeonTheme): void {
@@ -610,18 +659,18 @@ function drawCastleWall(ctx: CanvasRenderingContext2D, s: WorldStructure, theme:
   ctx.fillRect(x + 8, y + 10, s.w, s.h);
 
   // Main masonry wall
-  ctx.fillStyle = theme === 'sanctum' ? '#2c1e2a' : '#2d3748';
+  ctx.fillStyle = theme === 'sanctum' ? '#2c1e2a' : theme === 'village' ? '#4a4e49' : '#2d3748';
   ctx.fillRect(x, y, s.w, s.h);
   ctx.strokeStyle = '#0f172a';
   ctx.lineWidth = 3;
   ctx.strokeRect(x, y, s.w, s.h);
 
   // Upper battlement parapet & merlons
-  ctx.fillStyle = theme === 'sanctum' ? '#3f293b' : '#475569';
+  ctx.fillStyle = theme === 'sanctum' ? '#3f293b' : theme === 'village' ? '#63685f' : '#475569';
   ctx.fillRect(x, y - 10, s.w, 20);
   const merlonStep = 34;
   for (let mx = x + 6; mx < x + s.w - 18; mx += merlonStep) {
-    ctx.fillStyle = theme === 'sanctum' ? '#52344c' : '#64748b';
+    ctx.fillStyle = theme === 'sanctum' ? '#52344c' : theme === 'village' ? '#7a8074' : '#64748b';
     ctx.fillRect(mx, y - 18, 20, 14);
     ctx.strokeStyle = '#0f172a';
     ctx.lineWidth = 2;
@@ -635,14 +684,25 @@ function drawWatchTower(
   theme: DungeonTheme,
   animTime: number,
 ): void {
+  const img = spriteBank.getProp('prop_tower');
   const r = s.w / 2;
-  // Shadow
+
+  if (img) {
+    ctx.fillStyle = 'rgba(0,0,0,0.48)';
+    ctx.beginPath();
+    ctx.ellipse(s.x + 4, s.y + r * 0.65, r * 1.12, r * 0.62, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    const drawSize = s.w * 1.95;
+    drawGroundedProp(ctx, img, s.x, s.y + r * 0.92, drawSize, drawSize);
+    return;
+  }
+
   ctx.fillStyle = 'rgba(0,0,0,0.5)';
   ctx.beginPath();
   ctx.ellipse(s.x + 10, s.y + 14, r * 1.05, r * 0.85, 0, 0, Math.PI * 2);
   ctx.fill();
 
-  // Tower stone body
   ctx.fillStyle = theme === 'sanctum' ? '#2f1d2c' : '#334155';
   ctx.strokeStyle = '#0f172a';
   ctx.lineWidth = 3.5;
@@ -651,31 +711,7 @@ function drawWatchTower(
   ctx.fill();
   ctx.stroke();
 
-  // Inner battlement crown
-  ctx.fillStyle = theme === 'sanctum' ? '#4b283f' : '#475569';
-  ctx.beginPath();
-  ctx.arc(s.x, s.y - 6, r * 0.78, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.stroke();
-
-  // Battlement notches around crown
-  for (let i = 0; i < 8; i++) {
-    const a = (i / 8) * Math.PI * 2;
-    const bx = s.x + Math.cos(a) * (r * 0.88);
-    const by = s.y - 6 + Math.sin(a) * (r * 0.88);
-    ctx.fillStyle = theme === 'sanctum' ? '#64344f' : '#64748b';
-    ctx.fillRect(bx - 6, by - 6, 12, 12);
-  }
-
-  // Fluttering royal banner on top
   const wave = Math.sin(animTime * 5 + s.x) * 4;
-  ctx.strokeStyle = '#cbd5e1';
-  ctx.lineWidth = 2.5;
-  ctx.beginPath();
-  ctx.moveTo(s.x, s.y - 6);
-  ctx.lineTo(s.x, s.y - 42);
-  ctx.stroke();
-
   ctx.fillStyle = theme === 'sanctum' ? '#e11d48' : theme === 'castle' ? '#2563eb' : '#d97706';
   ctx.beginPath();
   ctx.moveTo(s.x + 1, s.y - 40);
@@ -687,6 +723,19 @@ function drawWatchTower(
 }
 
 function drawCastleGate(ctx: CanvasRenderingContext2D, s: WorldStructure, theme: DungeonTheme): void {
+  const img = spriteBank.getProp('prop_castle_gate');
+  if (img) {
+    ctx.fillStyle = 'rgba(0,0,0,0.48)';
+    ctx.beginPath();
+    ctx.ellipse(s.x, s.y + s.h * 0.45, s.w * 0.68, s.h * 0.55, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    const drawW = s.w * 1.45;
+    const drawH = drawW;
+    drawGroundedProp(ctx, img, s.x, s.y + s.h * 0.88, drawW, drawH);
+    return;
+  }
+
   const x = s.x - s.w / 2;
   const y = s.y - s.h / 2;
   ctx.fillStyle = theme === 'sanctum' ? '#251320' : '#1e293b';
@@ -694,35 +743,41 @@ function drawCastleGate(ctx: CanvasRenderingContext2D, s: WorldStructure, theme:
   ctx.strokeStyle = '#0f172a';
   ctx.lineWidth = 3;
   ctx.strokeRect(x, y - 22, s.w, s.h + 22);
+}
 
-  // Arched iron portcullis doorway
-  ctx.fillStyle = '#090b12';
+function drawRuinArch(ctx: CanvasRenderingContext2D, s: WorldStructure): void {
+  const img = spriteBank.getProp('prop_ruin_arch');
+  ctx.fillStyle = 'rgba(0,0,0,0.38)';
   ctx.beginPath();
-  ctx.arc(s.x, y + 18, 48, Math.PI, 0);
-  ctx.lineTo(s.x + 48, y + s.h);
-  ctx.lineTo(s.x - 48, y + s.h);
-  ctx.closePath();
+  ctx.ellipse(s.x, s.y + s.h * 0.32, s.w * 0.68, s.h * 0.45, 0, 0, Math.PI * 2);
   ctx.fill();
 
-  // Iron grate bars
-  ctx.strokeStyle = '#475569';
-  ctx.lineWidth = 2.5;
-  for (let gx = s.x - 36; gx <= s.x + 36; gx += 18) {
-    ctx.beginPath();
-    ctx.moveTo(gx, y - 22);
-    ctx.lineTo(gx, y + s.h);
-    ctx.stroke();
+  if (img) {
+    const drawSize = 164;
+    const flipX = (s.variant ?? 0) % 2 === 1;
+    drawGroundedProp(ctx, img, s.x, s.y + s.h * 0.68, drawSize, drawSize, flipX);
+    return;
   }
+
+  ctx.fillStyle = '#57534e';
+  ctx.fillRect(s.x - s.w / 2, s.y - s.h / 2, s.w, s.h);
 }
 
 function drawVillageWell(ctx: CanvasRenderingContext2D, s: WorldStructure): void {
+  const img = spriteBank.getProp('prop_well');
   const r = s.w / 2;
-  ctx.fillStyle = 'rgba(0,0,0,0.45)';
+
+  ctx.fillStyle = 'rgba(0,0,0,0.44)';
   ctx.beginPath();
-  ctx.ellipse(s.x + 5, s.y + 8, r * 1.05, r * 0.72, 0, 0, Math.PI * 2);
+  ctx.ellipse(s.x + 4, s.y + r * 0.62, r * 1.15, r * 0.65, 0, 0, Math.PI * 2);
   ctx.fill();
 
-  // Stone well rim
+  if (img) {
+    const drawSize = s.w * 2.05;
+    drawGroundedProp(ctx, img, s.x, s.y + r * 0.92, drawSize, drawSize);
+    return;
+  }
+
   ctx.fillStyle = '#475569';
   ctx.strokeStyle = '#1e293b';
   ctx.lineWidth = 3;
@@ -730,71 +785,72 @@ function drawVillageWell(ctx: CanvasRenderingContext2D, s: WorldStructure): void
   ctx.arc(s.x, s.y, r, 0, Math.PI * 2);
   ctx.fill();
   ctx.stroke();
-
-  // Deep shimmering water inside
-  ctx.fillStyle = '#0c4a6e';
-  ctx.beginPath();
-  ctx.arc(s.x, s.y, r * 0.65, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = 'rgba(125, 211, 252, 0.35)';
-  ctx.beginPath();
-  ctx.arc(s.x - 5, s.y - 4, r * 0.28, 0, Math.PI * 2);
-  ctx.fill();
-
-  // Wooden posts & shingled canopy roof
-  ctx.fillStyle = '#78350f';
-  ctx.fillRect(s.x - r + 4, s.y - 26, 6, 30);
-  ctx.fillRect(s.x + r - 10, s.y - 26, 6, 30);
-
-  ctx.fillStyle = '#92400e';
-  ctx.beginPath();
-  ctx.moveTo(s.x - r - 6, s.y - 18);
-  ctx.lineTo(s.x, s.y - 44);
-  ctx.lineTo(s.x + r + 6, s.y - 18);
-  ctx.closePath();
-  ctx.fill();
-  ctx.strokeStyle = '#291a10';
-  ctx.lineWidth = 2.5;
-  ctx.stroke();
 }
 
 function drawFantasyTree(ctx: CanvasRenderingContext2D, s: WorldStructure, animTime: number): void {
-  const sway = Math.sin(animTime * 2 + s.id) * 2.5;
+  const img = spriteBank.getProp('prop_tree');
   const r = s.w / 2;
 
   ctx.fillStyle = 'rgba(0,0,0,0.42)';
   ctx.beginPath();
-  ctx.ellipse(s.x + 8, s.y + 16, r * 1.05, r * 0.55, 0, 0, Math.PI * 2);
+  ctx.ellipse(s.x + 6, s.y + r * 0.46, r * 1.35, r * 0.65, 0, 0, Math.PI * 2);
   ctx.fill();
 
-  // Trunk
+  if (img) {
+    // Gentle breeze sway anchored at tree roots
+    const swayRad = Math.sin(animTime * 1.7 + s.id * 1.3) * 0.022;
+    const scaleVar = 1 + ((s.variant ?? 0) % 3) * 0.1;
+    const drawSize = s.w * 2.35 * scaleVar;
+    const flipX = (s.variant ?? 0) % 2 === 1;
+    drawGroundedProp(ctx, img, s.x, s.y + r * 0.68, drawSize, drawSize, flipX, swayRad);
+    return;
+  }
+
+  const sway = Math.sin(animTime * 2 + s.id) * 2.5;
   ctx.fillStyle = '#3f2718';
   ctx.fillRect(s.x - 9, s.y - 4, 18, 22);
-
-  // Layered dark-fantasy foliage clusters
   ctx.fillStyle = '#14532d';
   ctx.beginPath();
-  ctx.arc(s.x + sway - 14, s.y - 14, r * 0.68, 0, Math.PI * 2);
-  ctx.arc(s.x + sway + 14, s.y - 12, r * 0.66, 0, Math.PI * 2);
-  ctx.arc(s.x + sway, s.y - 26, r * 0.74, 0, Math.PI * 2);
-  ctx.fill();
-
-  ctx.fillStyle = '#166534';
-  ctx.beginPath();
-  ctx.arc(s.x + sway - 6, s.y - 24, r * 0.54, 0, Math.PI * 2);
-  ctx.arc(s.x + sway + 10, s.y - 20, r * 0.45, 0, Math.PI * 2);
+  ctx.arc(s.x + sway, s.y - 20, r * 0.74, 0, Math.PI * 2);
   ctx.fill();
 }
 
 function drawBrazier(ctx: CanvasRenderingContext2D, s: WorldStructure, animTime: number): void {
+  const img = spriteBank.getProp('prop_brazier');
   const flameColor = s.roofColor ?? '#fb923c';
-  const glow = ctx.createRadialGradient(s.x, s.y, 4, s.x, s.y, 82);
-  glow.addColorStop(0, `${flameColor}44`);
+
+  // Warm ambient ground light halo
+  const glow = ctx.createRadialGradient(s.x, s.y - 8, 4, s.x, s.y - 8, 92);
+  glow.addColorStop(0, `${flameColor}52`);
   glow.addColorStop(1, 'rgba(0,0,0,0)');
   ctx.fillStyle = glow;
   ctx.beginPath();
-  ctx.arc(s.x, s.y, 82, 0, Math.PI * 2);
+  ctx.arc(s.x, s.y - 8, 92, 0, Math.PI * 2);
   ctx.fill();
+
+  if (img) {
+    ctx.fillStyle = 'rgba(0,0,0,0.45)';
+    ctx.beginPath();
+    ctx.ellipse(s.x + 2, s.y + s.w * 0.42, s.w * 0.68, s.w * 0.36, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    const drawSize = s.w * 2.65;
+    const footY = s.y + s.w * 0.56;
+    drawGroundedProp(ctx, img, s.x, footY, drawSize, drawSize);
+
+    // Live animated fire flame flickering in the iron bowl
+    const flameY = footY - drawSize * 0.64;
+    const flicker = 7 + Math.sin(animTime * 13 + s.x) * 2.2;
+    ctx.fillStyle = flameColor;
+    ctx.beginPath();
+    ctx.arc(s.x, flameY, flicker, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#fef08a';
+    ctx.beginPath();
+    ctx.arc(s.x, flameY - 1, flicker * 0.48, 0, Math.PI * 2);
+    ctx.fill();
+    return;
+  }
 
   ctx.fillStyle = '#1e293b';
   ctx.strokeStyle = '#475569';
@@ -809,43 +865,54 @@ function drawBrazier(ctx: CanvasRenderingContext2D, s: WorldStructure, animTime:
   ctx.beginPath();
   ctx.arc(s.x, s.y - 2, flicker, 0, Math.PI * 2);
   ctx.fill();
-  ctx.fillStyle = '#fef08a';
-  ctx.beginPath();
-  ctx.arc(s.x, s.y - 2, flicker * 0.48, 0, Math.PI * 2);
-  ctx.fill();
 }
 
 function drawCrates(ctx: CanvasRenderingContext2D, s: WorldStructure): void {
+  const img = spriteBank.getProp('prop_crates');
+  if (img) {
+    ctx.fillStyle = 'rgba(0,0,0,0.4)';
+    ctx.beginPath();
+    ctx.ellipse(s.x, s.y + s.h * 0.34, s.w * 0.72, s.h * 0.46, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    const drawSize = Math.max(s.w, s.h) * 1.95;
+    const flipX = (s.variant ?? 0) % 2 === 1;
+    drawGroundedProp(ctx, img, s.x, s.y + s.h * 0.66, drawSize, drawSize, flipX);
+    return;
+  }
+
   const x = s.x - s.w / 2;
   const y = s.y - s.h / 2;
-  ctx.fillStyle = 'rgba(0,0,0,0.4)';
-  ctx.fillRect(x + 4, y + 6, s.w, s.h);
-
   ctx.fillStyle = '#78350f';
   ctx.strokeStyle = '#291a10';
   ctx.lineWidth = 2;
   ctx.fillRect(x, y, s.w * 0.56, s.h);
   ctx.strokeRect(x, y, s.w * 0.56, s.h);
-
-  // Barrel next to crate
-  ctx.fillStyle = '#92400e';
-  ctx.beginPath();
-  ctx.arc(x + s.w * 0.78, y + s.h * 0.52, s.h * 0.42, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.stroke();
 }
 
 function drawObelisk(ctx: CanvasRenderingContext2D, s: WorldStructure, animTime: number): void {
+  const img = spriteBank.getProp('prop_obelisk');
   const r = s.w / 2;
   const pulse = 0.5 + Math.sin(animTime * 3.5 + s.id) * 0.25;
 
-  const glow = ctx.createRadialGradient(s.x, s.y, 4, s.x, s.y, r * 2.1);
-  glow.addColorStop(0, `rgba(244, 63, 94, ${pulse * 0.32})`);
+  const glow = ctx.createRadialGradient(s.x, s.y - 12, 6, s.x, s.y - 12, r * 2.3);
+  glow.addColorStop(0, `rgba(244, 63, 94, ${pulse * 0.38})`);
   glow.addColorStop(1, 'rgba(244, 63, 94, 0)');
   ctx.fillStyle = glow;
   ctx.beginPath();
-  ctx.arc(s.x, s.y, r * 2.1, 0, Math.PI * 2);
+  ctx.arc(s.x, s.y - 12, r * 2.3, 0, Math.PI * 2);
   ctx.fill();
+
+  if (img) {
+    ctx.fillStyle = 'rgba(0,0,0,0.5)';
+    ctx.beginPath();
+    ctx.ellipse(s.x + 3, s.y + r * 0.55, r * 1.05, r * 0.55, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    const drawSize = s.w * 2.15;
+    drawGroundedProp(ctx, img, s.x, s.y + r * 0.85, drawSize, drawSize);
+    return;
+  }
 
   ctx.fillStyle = '#1f1624';
   ctx.strokeStyle = '#4c1d3d';
@@ -861,14 +928,4 @@ function drawObelisk(ctx: CanvasRenderingContext2D, s: WorldStructure, animTime:
   ctx.closePath();
   ctx.fill();
   ctx.stroke();
-
-  // Glowing crimson rune diamond on obelisk top
-  ctx.fillStyle = `rgba(251, 113, 133, ${0.55 + pulse * 0.45})`;
-  ctx.beginPath();
-  ctx.moveTo(s.x, s.y - 12);
-  ctx.lineTo(s.x + 8, s.y);
-  ctx.lineTo(s.x, s.y + 12);
-  ctx.lineTo(s.x - 8, s.y);
-  ctx.closePath();
-  ctx.fill();
 }

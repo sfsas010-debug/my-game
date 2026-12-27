@@ -2300,15 +2300,24 @@ export class SurvivalGameEngine {
   }
 
   private drawAfterimages(ctx: CanvasRenderingContext2D): void {
+    const heroSheet = spriteBank.getHeroSheet(this.save.selectedHero);
     for (const a of this.afterimages) {
-      const sprite = spriteBank.get(a.spriteKey);
-      if (!sprite) continue;
       const alpha = (a.life / a.maxLife) * 0.45;
       ctx.save();
       ctx.globalAlpha = alpha;
-      ctx.translate(a.x, a.y - 4);
+      ctx.translate(a.x, a.y - 6);
       ctx.scale(a.flipX ? -1 : 1, 1);
-      ctx.drawImage(sprite.flashCanvas ?? sprite.image, -34, -34, 68, 68);
+      if (heroSheet) {
+        const sx = heroSheet.cellW; // Frame 1 (dynamic stride pose)
+        const sy = 0;
+        const src = heroSheet.flashCanvas ?? heroSheet.image;
+        ctx.drawImage(src, sx, sy, heroSheet.cellW, heroSheet.cellH, -37, -37, 74, 74);
+      } else {
+        const sprite = spriteBank.get(a.spriteKey);
+        if (sprite) {
+          ctx.drawImage(sprite.flashCanvas ?? sprite.image, -34, -34, 68, 68);
+        }
+      }
       ctx.restore();
     }
   }
@@ -2501,6 +2510,7 @@ export class SurvivalGameEngine {
     const hero = HEROES[this.save.selectedHero];
     const blink = this.invulnTimer > 0 && this.dashTimer <= 0 && Math.floor(this.invulnTimer * 18) % 2 === 0;
     const isMoving = this.pWalkTime > 0 && this.dashTimer <= 0;
+    const heroSheet = spriteBank.getHeroSheet(this.save.selectedHero);
 
     // Subtle magnet pickup ring
     ctx.strokeStyle = 'rgba(129, 140, 248, 0.14)';
@@ -2524,8 +2534,8 @@ export class SurvivalGameEngine {
     ctx.ellipse(this.px, this.py + 22, 20, 8, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    // Animated stepping armored boots while walking!
-    if (isMoving) {
+    // Fallback procedural stepping feet only when animated sprite sheet isn't loaded yet
+    if (isMoving && !heroSheet) {
       const bootColor =
         this.save.selectedHero === 'knight'
           ? '#334155'
@@ -2544,7 +2554,7 @@ export class SurvivalGameEngine {
       this.dashTimer > 0
         ? -6
         : isMoving
-          ? -Math.abs(strideSin) * 6.5
+          ? -Math.abs(strideSin) * (heroSheet ? 3.2 : 6.5)
           : Math.sin(this.animTime * 3.8) * 1.8;
 
     // Attack lunge offset toward target
@@ -2552,21 +2562,60 @@ export class SurvivalGameEngine {
     const lungeX = atkPct > 0 ? Math.cos(this.pAttackAngle) * Math.sin(atkPct * Math.PI) * 6.5 : 0;
     const lungeY = atkPct > 0 ? Math.sin(this.pAttackAngle) * Math.sin(atkPct * Math.PI) * 6.5 : 0;
 
-    const walkTilt = isMoving ? strideSin * 0.085 : 0;
+    const walkTilt = isMoving ? strideSin * (heroSheet ? 0.04 : 0.085) : 0;
     const totalTilt = this.pLean + walkTilt;
-    const stretchX = this.dashTimer > 0 ? 1.14 : isMoving ? 1 - Math.abs(strideSin) * 0.04 : 1;
+    const stretchX = this.dashTimer > 0 ? 1.14 : isMoving ? 1 - Math.abs(strideSin) * 0.025 : 1;
     const stretchY =
       this.dashTimer > 0
         ? 0.9
         : isMoving
-          ? 1 + Math.abs(strideSin) * 0.05
+          ? 1 + Math.abs(strideSin) * 0.03
           : 1 + Math.sin(this.animTime * 3.8) * 0.025;
 
-    ctx.translate(this.px + lungeX, this.py + bobY + lungeY - 5);
+    ctx.translate(this.px + lungeX, this.py + bobY + lungeY - 6);
     if (totalTilt !== 0) ctx.rotate(totalTilt);
     ctx.scale(this.pFlipX ? -stretchX : stretchX, stretchY);
 
-    if (sprite) {
+    if (heroSheet) {
+      const frameIdx =
+        this.dashTimer > 0
+          ? 1
+          : isMoving
+            ? Math.floor(this.pWalkTime * 0.72) % heroSheet.frameCount
+            : 0;
+      const col = frameIdx % heroSheet.cols;
+      const row = Math.floor(frameIdx / heroSheet.cols);
+      const sx = col * heroSheet.cellW;
+      const sy = row * heroSheet.cellH;
+      const drawSize = 76;
+      const half = drawSize / 2;
+      ctx.drawImage(
+        heroSheet.image,
+        sx,
+        sy,
+        heroSheet.cellW,
+        heroSheet.cellH,
+        -half,
+        -half,
+        drawSize,
+        drawSize,
+      );
+      if (blink && heroSheet.flashCanvas) {
+        ctx.globalAlpha = 0.72;
+        ctx.drawImage(
+          heroSheet.flashCanvas,
+          sx,
+          sy,
+          heroSheet.cellW,
+          heroSheet.cellH,
+          -half,
+          -half,
+          drawSize,
+          drawSize,
+        );
+        ctx.globalAlpha = 1;
+      }
+    } else if (sprite) {
       const drawSize = 70;
       const half = drawSize / 2;
       ctx.drawImage(sprite.image, -half, -half, drawSize, drawSize);
