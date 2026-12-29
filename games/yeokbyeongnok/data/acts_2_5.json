@@ -1,0 +1,39 @@
+{
+  "schema_version": "1.0",
+  "game_id": "yeokbyeongnok",
+  "scope_note": "Out of scope for Act 1 MVP; outline only for cross-file validation.",
+  "acts": [
+    {
+      "act": 2,
+      "region_id": "act2_ghost_ox_market",
+      "region_name": "귀신 황소 장터",
+      "unlock_clue_id": "act1_cauldron_clue_tiger_seal",
+      "status": "planned",
+      "boss_name": "미정(귀신 황소)"
+    },
+    {
+      "act": 3,
+      "region_id": "act3_tbd",
+      "region_name": "삼경 하구 폐나루",
+      "unlock_clue_id": "act2_tbd_clue",
+      "status": "planned",
+      "boss_name": "미정"
+    },
+    {
+      "act": 4,
+      "region_id": "act4_tbd",
+      "region_name": "역병림 사당",
+      "unlock_clue_id": "act3_tbd_clue",
+      "status": "planned",
+      "boss_name": "미정"
+    },
+    {
+      "act": 5,
+      "region_id": "act5_tbd",
+      "region_name": "삼경의 봉인전",
+      "unlock_clue_id": "act4_tbd_clue",
+      "status": "planned",
+      "boss_name": "미정"
+    }
+  ]
+}

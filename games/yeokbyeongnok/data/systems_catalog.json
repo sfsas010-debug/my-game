@@ -1,0 +1,54 @@
+{
+  "schema_version": "1.0",
+  "game_id": "yeokbyeongnok",
+  "systems": [
+    {
+      "id": "sys_movement",
+      "name": "8방향 이동 및 경계 클램핑",
+      "status": "implemented_act1",
+      "input_keys": ["WASD", "Arrows"]
+    },
+    {
+      "id": "sys_slash_combat",
+      "name": "베기 공격·쿨다운·잔상·히트 피드백",
+      "status": "implemented_act1",
+      "input_keys": ["Space"]
+    },
+    {
+      "id": "sys_alchemy",
+      "name": "연단(회복 및 일시 피해 버프)",
+      "status": "implemented_act1",
+      "input_keys": ["C"]
+    },
+    {
+      "id": "sys_class_cycle",
+      "name": "직업 순환 및 초기 신분 HUD",
+      "status": "implemented_act1",
+      "input_keys": ["Tab"]
+    },
+    {
+      "id": "sys_boss_patterns",
+      "name": "거대 창귀 흑호 체력바 및 2종 패턴",
+      "status": "implemented_act1",
+      "input_keys": []
+    },
+    {
+      "id": "sys_clue_unlock",
+      "name": "단서 획득 및 다음 지역 해금 연출",
+      "status": "implemented_act1",
+      "input_keys": []
+    },
+    {
+      "id": "sys_restart_loop",
+      "name": "플레이어 HP·사망/승리 후 재시작",
+      "status": "implemented_act1",
+      "input_keys": ["R"]
+    },
+    {
+      "id": "sys_sprite_swapping",
+      "name": "시안 Sprite2D 에셋 경로 분리 및 폴백 렌더",
+      "status": "implemented_act1",
+      "input_keys": []
+    }
+  ]
+}
