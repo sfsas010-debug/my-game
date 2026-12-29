@@ -76,4 +76,27 @@
 
 ## 6. 다음 세션 추천 1순위
 
-**Godot 4.2+에서 `games/yeokbyeongnok/godot/` 프로젝트를 열어 1막 플레이 루프·보스 패턴 2종(`pounce_charge`, `roar_shockwave`)·한글 폰트 렌더링·`act1_cauldron_clue_tiger_seal` → `'귀신 황소 장터'` 해금 연출을 실기 검증하고, 필요 시 원본 `design-gdd.md` / `handoff-summary.md` 수치를 `data/act1_mvp.json`에 동기화할 것.**
+**Godot 4.2+에서 `games/yeokbyeongnok/godot/` 프로젝트를 열어 1막 플레이 루프·보스 패턴 2종(`pounce_charge`, `roar_shockwave`)·한글 폰트 렌더링·`act1_cauldron_clue_tiger_seal` → `'귀신 황소 장터'` 해금 연출을 실기 검증하고, 아래 7장의 `design-gdd.md` 누락/불일치 항목을 데이터와 검증기에 반영할 것.**
+
+---
+
+## 7. `design-gdd.md` 대조 결과 (누락 키 · 불일치 항목)
+
+추가된 `docs/design-gdd.md` 명세를 기존 `data/act1_mvp.json`, `data/systems_catalog.json`, `tools/validate_data.py`와 대조한 결과입니다. (기존 파일은 수정하지 않고 불일치·누락 항목만 기록)
+
+### `data/act1_mvp.json`
+- **`region_name` 불일치**: 현재 `"삼경 마을 어귀 — 약재 가마터"` ↔ GDD `"대나무숲 주막 · 산촌 나루터"` (하위 구역 `zones`/`sub_regions` 키 누락)
+- **`classes` 수 불일치(4직업 누락)**: 현재 3직업(`의금부 무관`, `도사`, `약재상`) ↔ GDD 7직업(`착호갑사`, `무당`, `대장장이`, `순라군` 누락)
+- **장비 5등급 키 누락**: `equipment_grades`(`일반` / `고급` / `희귀` / `영웅` / `전설`) 정의 없음
+- **상호작용 오브젝트 구조 키 누락**: `assets.prop_cauldron`은 있으나 `cauldron`/`interactables` 데이터 키 없음
+
+### `data/systems_catalog.json`
+- **누락 시스템**: `sys_equipment_grades`(장비 5등급), `sys_region_zones`(1막 `대나무숲 주막`·`산촌 나루터` 구역 전환) 미등록
+- **메타 누락**: `sys_class_cycle`에 7직업 기준 제약/설명 없음
+
+### `tools/validate_data.py`
+- **직업 수 검증 누락**: `classes`가 비어 있지 않은지만 확인(GDD 7직업 수 미검증)
+- **장비 5등급 검증 누락**: `equipment_grades` 키 및 5등급(`일반`~`전설`) 검증 규칙 없음
+- **1막 지역명/서브 구역 검증 누락**: `region_name` 및 `zones`/`sub_regions` 검증 없음
+- **교차 검증 확장 여지**: `systems_catalog.json` 시스템 ID와 `act1_mvp.json` 항목 간 매핑 검증 없음
+
