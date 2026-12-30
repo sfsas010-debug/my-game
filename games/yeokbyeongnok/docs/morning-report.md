@@ -135,5 +135,21 @@
 - **엔진 코드 격리**: `godot/main_act1.gd` 미수정 (데이터 확장 중심)
 - **검증 결과**: `python3 games/yeokbyeongnok/tools/validate_data.py` 및 `--json` → `PASS (0 errors, 0 warnings)`
 
+---
+
+## 9. 2단계 문서·12종 에셋 매핑 동기화 및 Export 주의사항
+
+- **`docs/design-gdd.md` (v1.2 동기화)**:
+  - 5막 여정 및 보스 5종(`거대 창귀 흑호`, `제1 원귀 두역신`, `제2 원귀 화마 불가사리`, `타락한 왕세자 적월대군`, `태초의 빙룡`) 반영
+  - 7직업(기본 5종 + 확장 2종) 및 장비 5등급(`평민`→`사대부`→`명장`→`어사`→`국보`) 통합 기획서 기준 일치
+  - 연단 가마솥(`화·수·뇌·귀`), 천자문 부적 조합, 삼경 저승 장터, 산성 웨이브 방어전, 히든 맵 `'귀신 황소 장터'`(`hidden_ghost_ox_market`) 명세 반영
+- **12종 에셋 매핑표 반영 (`docs/design-gdd.md`, `godot/assets/README.md`)**:
+  - 7직업(`res://assets/characters/player_*.png`) 및 5보스(`res://assets/bosses/boss_*.png`)의 1:1 정사각형 배경 제거 투명 PNG(다크 판타지 시안) 경로 매핑표 기록
+  - **경로 충돌 점검 결과**: `data/act1_mvp.json`과 `godot/main_act1.gd`의 7직업 캐릭터 경로, 1막 보스(`boss_black_tiger`), 프롭(`prop_cauldron`, `prop_market_gate`), FX(`fx_slash_arc`) 경로가 **전 항목 일치(충돌 0건)**함을 확인 (2~5막 보스 4종은 확장 예정 경로로 분리)
+- **`res://data/` Export 패키징 주의사항**:
+  - `godot/main_act1.gd`는 Export 안전성을 위해 `res://data/act1_mvp.json`을 우선 로드하고, 없을 경우 `res://../data/act1_mvp.json` → 내장 기본값 순으로 폴백합니다.
+  - 따라서 Godot 내보내기(Export) 시 **반드시 `godot/data/act1_mvp.json`이 원본 `data/act1_mvp.json`과 동일하게 동기화**되어 있어야 하며, Export Preset의 **Include Filters**에 `*.json`이 포함되었는지 확인해야 합니다. (2~5막 데이터를 런타임에 읽게 되면 `acts_2_5.json`, `systems_catalog.json`도 `godot/data/`로 동일 동기화 필요)
+
+
 
 
