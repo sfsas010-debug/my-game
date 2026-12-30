@@ -29,6 +29,15 @@ EXPECTED_CLASS_COUNT = 7
 EXPECTED_BASE_CLASSES = 5
 EXPECTED_EXPANSION_CLASSES = 2
 EXPECTED_EQUIPMENT_GRADES = ["평민", "사대부", "명장", "어사", "국보"]
+EXPECTED_HIDDEN_MAP_ID = "hidden_ghost_ox_market"
+EXPECTED_HIDDEN_MAP_NAME = "귀신 황소 장터"
+EXPECTED_HIDDEN_MAP_CLUE = "act1_cauldron_clue_tiger_seal"
+EXPECTED_ACTS_2_5_FEATURES = {
+    2: "samgyeong_market_seal_1",
+    3: "talisman_runeword_tier2",
+    4: "mercenary_tier_royal",
+    5: "samgyeong_endless_abyss",
+}
 REQUIRED_CATALOG_SYSTEMS = [
     "sys_movement",
     "sys_slash_combat",
@@ -43,6 +52,7 @@ REQUIRED_CATALOG_SYSTEMS = [
     "sys_talisman_runeword",
     "sys_samgyeong_market",
     "sys_fortress_wave_defense",
+    "sys_inn_mercenaries",
 ]
 
 
@@ -447,7 +457,10 @@ def validate_systems_catalog(
 
 
 def validate_acts_2_5(
-    data: dict[str, Any], act1: dict[str, Any] | None, report: ValidationReport
+    data: dict[str, Any],
+    act1: dict[str, Any] | None,
+    systems_data: dict[str, Any] | None,
+    report: ValidationReport,
 ) -> None:
     require_keys(data, ["schema_version", "game_id", "hidden_maps", "acts"], "acts_2_5.json", report)
     acts = data.get("acts")
@@ -455,8 +468,15 @@ def validate_acts_2_5(
         report.error("acts_2_5.json acts: must be a non-empty list.")
         return
 
+    sys_by_id: dict[str, dict[str, Any]] = {}
+    if systems_data and isinstance(systems_data.get("systems"), list):
+        for s in systems_data["systems"]:
+            if isinstance(s, dict) and isinstance(s.get("id"), str):
+                sys_by_id[s["id"]] = s
+
     act_numbers: list[int] = []
     seen_regions: set[str] = set()
+    seen_features: set[str] = set()
     for idx, act_item in enumerate(acts):
         ctx = f"acts_2_5.json acts[{idx}]"
         if not isinstance(act_item, dict):
@@ -464,7 +484,17 @@ def validate_acts_2_5(
             continue
         require_keys(
             act_item,
-            ["act", "region_id", "region_name", "unlock_clue_id", "status", "boss_name"],
+            [
+                "act",
+                "region_id",
+                "region_name",
+                "unlock_clue_id",
+                "status",
+                "boss_name",
+                "feature_key",
+                "wave_defense_enabled",
+                "system_refs",
+            ],
             ctx,
             report,
         )
@@ -479,17 +509,74 @@ def validate_acts_2_5(
                 report.error(f"{ctx}: duplicate region_id '{rid}'.")
             seen_regions.add(rid)
 
+        fkey = act_item.get("feature_key")
+        if isinstance(fkey, str) and fkey:
+            if fkey in seen_features:
+                report.error(f"{ctx}: duplicate feature_key '{fkey}'.")
+            seen_features.add(fkey)
+            if isinstance(act_no, int) and act_no in EXPECTED_ACTS_2_5_FEATURES:
+                if fkey != EXPECTED_ACTS_2_5_FEATURES[act_no]:
+                    report.error(
+                        f"{ctx}.feature_key: expected '{EXPECTED_ACTS_2_5_FEATURES[act_no]}', got '{fkey}'."
+                    )
+        else:
+            report.error(f"{ctx}.feature_key: must be a non-empty string.")
+
+        if act_item.get("wave_defense_enabled") is not True:
+            report.error(f"{ctx}.wave_defense_enabled: must be true.")
+
+        srefs = act_item.get("system_refs")
+        if isinstance(srefs, list) and srefs:
+            for sref in srefs:
+                if sref not in sys_by_id:
+                    report.error(
+                        f"Cross-file mismatch: {ctx}.system_refs '{sref}' "
+                        "not found in systems_catalog.json."
+                    )
+                else:
+                    target_acts = sys_by_id[sref].get("target_acts")
+                    if isinstance(target_acts, list) and isinstance(act_no, int) and act_no not in target_acts:
+                        report.error(
+                            f"Cross-file conflict: {ctx}.system_refs '{sref}' "
+                            f"lists target_acts {target_acts}, missing act {act_no}."
+                        )
+        else:
+            report.error(f"{ctx}.system_refs: must be a non-empty list.")
+
     if act_numbers != [2, 3, 4, 5]:
         report.error(f"acts_2_5.json: expected acts [2, 3, 4, 5], got {act_numbers}.")
 
     hidden_maps = data.get("hidden_maps")
     hm_by_id: dict[str, dict[str, Any]] = {}
     if isinstance(hidden_maps, list) and hidden_maps:
-        for hm in hidden_maps:
-            if isinstance(hm, dict) and isinstance(hm.get("region_id"), str):
-                hm_by_id[hm["region_id"]] = hm
+        for idx, hm in enumerate(hidden_maps):
+            ctx = f"acts_2_5.json hidden_maps[{idx}]"
+            if not isinstance(hm, dict):
+                report.error(f"{ctx}: must be an object.")
+                continue
+            require_keys(hm, ["region_id", "region_name", "unlock_clue_id", "linked_act", "status"], ctx, report)
+            hrid = hm.get("region_id")
+            if isinstance(hrid, str) and hrid:
+                if hrid in hm_by_id or hrid in seen_regions:
+                    report.error(f"{ctx}: duplicate region_id '{hrid}'.")
+                hm_by_id[hrid] = hm
     else:
         report.error("acts_2_5.json hidden_maps: must be a non-empty list.")
+
+    if EXPECTED_HIDDEN_MAP_ID not in hm_by_id:
+        report.error(f"acts_2_5.json hidden_maps: missing '{EXPECTED_HIDDEN_MAP_ID}'.")
+    else:
+        hm_ox = hm_by_id[EXPECTED_HIDDEN_MAP_ID]
+        if hm_ox.get("region_name") != EXPECTED_HIDDEN_MAP_NAME:
+            report.error(
+                f"acts_2_5.json hidden_maps['{EXPECTED_HIDDEN_MAP_ID}'].region_name "
+                f"must be '{EXPECTED_HIDDEN_MAP_NAME}', got '{hm_ox.get('region_name')}'."
+            )
+        if hm_ox.get("unlock_clue_id") != EXPECTED_HIDDEN_MAP_CLUE:
+            report.error(
+                f"acts_2_5.json hidden_maps['{EXPECTED_HIDDEN_MAP_ID}'].unlock_clue_id "
+                f"must be '{EXPECTED_HIDDEN_MAP_CLUE}', got '{hm_ox.get('unlock_clue_id')}'."
+            )
 
     if act1 and isinstance(act1.get("unlock_target"), dict):
         target = act1["unlock_target"]
@@ -535,7 +622,7 @@ def main() -> int:
     if systems is not None:
         validate_systems_catalog(systems, act1, report)
     if acts_2_5 is not None:
-        validate_acts_2_5(acts_2_5, act1, report)
+        validate_acts_2_5(acts_2_5, act1, systems, report)
 
     if args.json:
         print(

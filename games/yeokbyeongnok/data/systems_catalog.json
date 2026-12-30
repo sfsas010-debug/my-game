@@ -1,5 +1,5 @@
 {
-  "schema_version": "1.1",
+  "schema_version": "1.2",
   "game_id": "yeokbyeongnok",
   "systems": [
     {
@@ -92,6 +92,13 @@
     {
       "id": "sys_fortress_wave_defense",
       "name": "산성 방어 웨이브 전투 시스템",
+      "status": "planned",
+      "input_keys": [],
+      "target_acts": [2, 3, 4, 5]
+    },
+    {
+      "id": "sys_inn_mercenaries",
+      "name": "주막·왕실 의병(용병) 고용 및 진급 시스템",
       "status": "planned",
       "input_keys": [],
       "target_acts": [4, 5]

@@ -113,4 +113,27 @@
 - [x] `cauldron`/`interactables` 필수 키 및 `res://assets/` 접두어 검증 추가
 - [x] `systems_catalog.json` ↔ `act1_mvp.json` (`system_refs`) 및 `hidden_maps` 교차 검증 추가
 
+---
+
+## 8. 2~5막·시스템 JSON 확정 및 교차 검증 반영
+
+- **히든 맵 ID 통일**: `act1_mvp.json`, `godot/data/act1_mvp.json`, `acts_2_5.json`의 히든 맵 ID를 `hidden_ghost_ox_market` (`귀신 황소 장터`, 선행 단서 `act1_cauldron_clue_tiger_seal`)으로 통일했습니다.
+- **`data/acts_2_5.json` (v1.2 확정)**:
+  - 2막 `황사 부는 서해 포구와 지하 왕릉` / 보스 `제1 원귀 두역신` / `samgyeong_market_seal_1` / `wave_defense_enabled: true`
+  - 3막 `폐허가 된 한양 저잣거리와 종묘` / 보스 `제2 원귀 화마 불가사리` / `talisman_runeword_tier2` / `wave_defense_enabled: true`
+  - 4막 `임진의 산성과 갈라진 경복궁 지하 사직단` / 보스 `타락한 왕세자 적월대군` / `mercenary_tier_royal` / `wave_defense_enabled: true`
+  - 5막 `눈보라 치는 백두산 설원 산성과 저승의 끝` / 보스 `태초의 빙룡` / `samgyeong_endless_abyss` / `wave_defense_enabled: true`
+  - 각 막 `system_refs`로 `systems_catalog.json` ID 참조 연결
+- **`data/systems_catalog.json` (v1.2 확정)**:
+  - 기존 `sys_equipment_grades`, `sys_region_zones`, `sys_class_cycle`(7직업 기준) 유지
+  - 확장 시스템 `sys_talisman_runeword`, `sys_samgyeong_market`, `sys_fortress_wave_defense`, `sys_inn_mercenaries` 및 `target_acts` 정합 확인
+- **`tools/validate_data.py` 교차 검증 추가**:
+  - 2~5막 필수 키(`feature_key`, `wave_defense_enabled`, `system_refs`), 중복 ID(`region_id`, `feature_key`, `hidden_maps`), `wave_defense_enabled == true` 검증
+  - `act1_cauldron_clue_tiger_seal` ↔ `hidden_ghost_ox_market`(`귀신 황소 장터`) 교차 검증
+  - `systems_catalog.json` 확장 ID와 `acts_2_5.json` `system_refs` / `target_acts` 충돌 검증
+  - 기존 `act1_mvp.json` 검증(7직업, 5등급, `대나무숲 주막과 산촌 나루터`, `res://assets/` 접두어) 유지
+- **엔진 코드 격리**: `godot/main_act1.gd` 미수정 (데이터 확장 중심)
+- **검증 결과**: `python3 games/yeokbyeongnok/tools/validate_data.py` 및 `--json` → `PASS (0 errors, 0 warnings)`
+
+
 

@@ -1,10 +1,10 @@
 {
-  "schema_version": "1.1",
+  "schema_version": "1.2",
   "game_id": "yeokbyeongnok",
-  "scope_note": "2~5막 확장 스키마 및 1막 단서↔히든 맵 교차 검증용 아웃라인.",
+  "scope_note": "2~5막 확장 데이터 및 1막 단서↔히든 맵·시스템 카탈로그 교차 검증 확정본.",
   "hidden_maps": [
     {
-      "region_id": "act2_ghost_ox_market",
+      "region_id": "hidden_ghost_ox_market",
       "region_name": "귀신 황소 장터",
       "unlock_clue_id": "act1_cauldron_clue_tiger_seal",
       "linked_act": 2,
@@ -17,34 +17,62 @@
       "region_id": "act2_seohae_port_tomb",
       "region_name": "황사 부는 서해 포구와 지하 왕릉",
       "unlock_clue_id": "act1_cauldron_clue_tiger_seal",
-      "hidden_map_region_id": "act2_ghost_ox_market",
+      "hidden_map_region_id": "hidden_ghost_ox_market",
       "hidden_map_name": "귀신 황소 장터",
-      "status": "planned",
-      "boss_name": "제1 원귀 두역신"
+      "boss_name": "제1 원귀 두역신",
+      "feature_key": "samgyeong_market_seal_1",
+      "wave_defense_enabled": true,
+      "system_refs": [
+        "sys_samgyeong_market",
+        "sys_fortress_wave_defense",
+        "sys_talisman_runeword"
+      ],
+      "status": "planned"
     },
     {
       "act": 3,
       "region_id": "act3_hanyang_ruins_jongmyo",
       "region_name": "폐허가 된 한양 저잣거리와 종묘",
       "unlock_clue_id": "act2_tbd_clue",
-      "status": "planned",
-      "boss_name": "제2 원귀 화마 불가사리"
+      "boss_name": "제2 원귀 화마 불가사리",
+      "feature_key": "talisman_runeword_tier2",
+      "wave_defense_enabled": true,
+      "system_refs": [
+        "sys_talisman_runeword",
+        "sys_samgyeong_market",
+        "sys_fortress_wave_defense"
+      ],
+      "status": "planned"
     },
     {
       "act": 4,
       "region_id": "act4_imjin_fortress_sajikdan",
       "region_name": "임진의 산성과 갈라진 경복궁 지하 사직단",
       "unlock_clue_id": "act3_tbd_clue",
-      "status": "planned",
-      "boss_name": "타락한 왕세자 적월대군"
+      "boss_name": "타락한 왕세자 적월대군",
+      "feature_key": "mercenary_tier_royal",
+      "wave_defense_enabled": true,
+      "system_refs": [
+        "sys_inn_mercenaries",
+        "sys_fortress_wave_defense",
+        "sys_talisman_runeword"
+      ],
+      "status": "planned"
     },
     {
       "act": 5,
       "region_id": "act5_baekdusan_afterlife",
       "region_name": "눈보라 치는 백두산 설원 산성과 저승의 끝",
       "unlock_clue_id": "act4_tbd_clue",
-      "status": "planned",
-      "boss_name": "태초의 빙룡"
+      "boss_name": "태초의 빙룡",
+      "feature_key": "samgyeong_endless_abyss",
+      "wave_defense_enabled": true,
+      "system_refs": [
+        "sys_fortress_wave_defense",
+        "sys_talisman_runeword",
+        "sys_inn_mercenaries"
+      ],
+      "status": "planned"
     }
   ]
 }

@@ -17,7 +17,7 @@
       "name": "산촌 나루터",
       "order": 2,
       "role": "보스전(거대 창귀 흑호) · 결계문 해금 구역",
-      "connects_to": ["zone_bamboo_tavern", "act2_ghost_ox_market"]
+      "connects_to": ["zone_bamboo_tavern", "hidden_ghost_ox_market"]
     }
   ],
   "sub_regions": [
@@ -273,7 +273,7 @@
     }
   ],
   "unlock_target": {
-    "region_id": "act2_ghost_ox_market",
+    "region_id": "hidden_ghost_ox_market",
     "region_name": "귀신 황소 장터",
     "unlock_type": "hidden_map",
     "required_clue_id": "act1_cauldron_clue_tiger_seal",
