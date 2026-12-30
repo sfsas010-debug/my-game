@@ -1,5 +1,5 @@
 {
-  "schema_version": "1.0",
+  "schema_version": "1.1",
   "game_id": "yeokbyeongnok",
   "systems": [
     {
@@ -16,7 +16,7 @@
     },
     {
       "id": "sys_alchemy",
-      "name": "연단(회복 및 일시 피해 버프)",
+      "name": "연단(가마솥 합성·회복 및 일시 피해 버프)",
       "status": "implemented_act1",
       "input_keys": ["C"]
     },
@@ -24,7 +24,32 @@
       "id": "sys_class_cycle",
       "name": "직업 순환 및 초기 신분 HUD",
       "status": "implemented_act1",
-      "input_keys": ["Tab"]
+      "input_keys": ["Tab"],
+      "meta": {
+        "total_classes": 7,
+        "base_classes_count": 5,
+        "expansion_classes_count": 2,
+        "mvp_start_class_id": "uigeumbu_officer",
+        "mvp_start_rule": "MVP는 의금부 무관 1직업으로 시작하고 Tab 순환으로 나머지 직업 데이터 연동을 검증한다."
+      }
+    },
+    {
+      "id": "sys_equipment_grades",
+      "name": "장비 5등급 체계(평민~국보)",
+      "status": "implemented_act1",
+      "input_keys": [],
+      "meta": {
+        "grade_order": ["평민", "사대부", "명장", "어사", "국보"]
+      }
+    },
+    {
+      "id": "sys_region_zones",
+      "name": "1막 대나무숲 주막·산촌 나루터 구역 전환",
+      "status": "implemented_act1",
+      "input_keys": [],
+      "meta": {
+        "act1_zones": ["대나무숲 주막", "산촌 나루터"]
+      }
     },
     {
       "id": "sys_boss_patterns",
@@ -34,7 +59,7 @@
     },
     {
       "id": "sys_clue_unlock",
-      "name": "단서 획득 및 다음 지역 해금 연출",
+      "name": "단서 획득 및 히든 맵 해금 연출",
       "status": "implemented_act1",
       "input_keys": []
     },
@@ -49,6 +74,27 @@
       "name": "시안 Sprite2D 에셋 경로 분리 및 폴백 렌더",
       "status": "implemented_act1",
       "input_keys": []
+    },
+    {
+      "id": "sys_talisman_runeword",
+      "name": "부적 룬워드 조합 시스템",
+      "status": "planned",
+      "input_keys": [],
+      "target_acts": [2, 3, 4, 5]
+    },
+    {
+      "id": "sys_samgyeong_market",
+      "name": "삼경 장터(귀신 황소 장터) 교역·암거래 시스템",
+      "status": "planned",
+      "input_keys": [],
+      "target_acts": [2, 3]
+    },
+    {
+      "id": "sys_fortress_wave_defense",
+      "name": "산성 방어 웨이브 전투 시스템",
+      "status": "planned",
+      "input_keys": [],
+      "target_acts": [4, 5]
     }
   ]
 }

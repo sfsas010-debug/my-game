@@ -1,11 +1,33 @@
 {
-  "schema_version": "1.0",
+  "schema_version": "1.1",
   "game_id": "yeokbyeongnok",
   "title": "역병록: 삼경의 봉인",
   "act": 1,
-  "region_name": "삼경 마을 어귀 — 약재 가마터",
+  "region_name": "대나무숲 주막과 산촌 나루터",
+  "zones": [
+    {
+      "id": "zone_bamboo_tavern",
+      "name": "대나무숲 주막",
+      "order": 1,
+      "role": "도입 탐색 · 연단 가마솥 거점",
+      "connects_to": ["zone_mountain_ferry"]
+    },
+    {
+      "id": "zone_mountain_ferry",
+      "name": "산촌 나루터",
+      "order": 2,
+      "role": "보스전(거대 창귀 흑호) · 결계문 해금 구역",
+      "connects_to": ["zone_bamboo_tavern", "act2_ghost_ox_market"]
+    }
+  ],
+  "sub_regions": [
+    "대나무숲 주막",
+    "산촌 나루터"
+  ],
   "initial_rank": "평민",
   "initial_class_id": "uigeumbu_officer",
+  "active_class_index": 0,
+  "mvp_class_start_rule": "MVP는 의금부 무관 1직업 시작으로 고정하며, Tab 순환으로 7직업 프로토타입 검증을 지원한다.",
   "controls": {
     "move": ["W", "A", "S", "D", "ArrowUp", "ArrowLeft", "ArrowDown", "ArrowRight"],
     "slash": "Space",
@@ -34,6 +56,8 @@
       "id": "uigeumbu_officer",
       "name": "의금부 무관",
       "rank_label": "평민",
+      "tier": "base",
+      "mvp_unlocked": true,
       "role": "균형형 근접",
       "hp_multiplier": 1.0,
       "damage_multiplier": 1.0,
@@ -45,7 +69,9 @@
       "id": "taoist_exorcist",
       "name": "도사",
       "rank_label": "평민",
-      "role": "술법/광역 베기",
+      "tier": "base",
+      "mvp_unlocked": false,
+      "role": "술법/광역 부적",
       "hp_multiplier": 0.85,
       "damage_multiplier": 1.25,
       "speed_multiplier": 1.08,
@@ -53,15 +79,111 @@
       "sprite_key": "player_taoist_exorcist"
     },
     {
-      "id": "royal_apothecary",
-      "name": "약재상",
+      "id": "shaman_mudang",
+      "name": "무당",
       "rank_label": "평민",
-      "role": "연단 특화",
-      "hp_multiplier": 0.95,
-      "damage_multiplier": 0.9,
+      "tier": "base",
+      "mvp_unlocked": false,
+      "role": "주술/원혼 약화",
+      "hp_multiplier": 0.88,
+      "damage_multiplier": 1.15,
       "speed_multiplier": 1.05,
+      "tint_hex": "#b07cc6",
+      "sprite_key": "player_shaman_mudang"
+    },
+    {
+      "id": "tiger_hunter_gunner",
+      "name": "착호갑사·포수",
+      "rank_label": "평민",
+      "tier": "base",
+      "mvp_unlocked": false,
+      "role": "괴수 특화/원거리 화승",
+      "hp_multiplier": 0.92,
+      "damage_multiplier": 1.22,
+      "speed_multiplier": 1.06,
+      "tint_hex": "#c46d4f",
+      "sprite_key": "player_tiger_hunter_gunner"
+    },
+    {
+      "id": "warrior_monk",
+      "name": "승병",
+      "rank_label": "평민",
+      "tier": "base",
+      "mvp_unlocked": false,
+      "role": "호신/봉술 강타",
+      "hp_multiplier": 1.12,
+      "damage_multiplier": 0.98,
+      "speed_multiplier": 0.98,
+      "tint_hex": "#d4a64a",
+      "sprite_key": "player_warrior_monk"
+    },
+    {
+      "id": "blacksmith_butcher",
+      "name": "야장·백정",
+      "rank_label": "평민",
+      "tier": "expansion",
+      "mvp_unlocked": false,
+      "role": "방어 파쇄/장비 단련",
+      "hp_multiplier": 1.15,
+      "damage_multiplier": 1.12,
+      "speed_multiplier": 0.92,
+      "tint_hex": "#8c6d53",
+      "sprite_key": "player_blacksmith_butcher"
+    },
+    {
+      "id": "peddler_merchant",
+      "name": "보부상",
+      "rank_label": "평민",
+      "tier": "expansion",
+      "mvp_unlocked": false,
+      "role": "연단·장터 교역 특화",
+      "hp_multiplier": 0.94,
+      "damage_multiplier": 0.92,
+      "speed_multiplier": 1.12,
       "tint_hex": "#76a973",
-      "sprite_key": "player_royal_apothecary"
+      "sprite_key": "player_peddler_merchant"
+    }
+  ],
+  "equipment_grades": [
+    {
+      "order": 1,
+      "id": "grade_common_pyeongmin",
+      "name": "평민",
+      "rarity_label": "일반",
+      "color_hex": "#9ea3a8",
+      "affix_count": 0
+    },
+    {
+      "order": 2,
+      "id": "grade_magic_sadaebu",
+      "name": "사대부",
+      "rarity_label": "마법",
+      "color_hex": "#4c8ed9",
+      "affix_count": 1
+    },
+    {
+      "order": 3,
+      "id": "grade_rare_myeongjang",
+      "name": "명장",
+      "rarity_label": "희귀",
+      "color_hex": "#d9b343",
+      "affix_count": 2
+    },
+    {
+      "order": 4,
+      "id": "grade_legendary_eosa",
+      "name": "어사",
+      "rarity_label": "전설",
+      "color_hex": "#e6853c",
+      "affix_count": 3
+    },
+    {
+      "order": 5,
+      "id": "grade_mythic_gukbo",
+      "name": "국보",
+      "rarity_label": "신화",
+      "color_hex": "#d94f5c",
+      "affix_count": 4
     }
   ],
   "boss": {
@@ -95,11 +217,57 @@
       }
     ]
   },
+  "cauldron": {
+    "id": "obj_act1_alchemy_cauldron",
+    "name": "연단 가마솥",
+    "zone_id": "zone_bamboo_tavern",
+    "sprite_key": "prop_cauldron",
+    "synthesis_rules": [
+      {
+        "recipe_id": "recipe_healing_dan",
+        "name": "회복 연단",
+        "input_key": "C",
+        "effect": "heal_and_damage_buff",
+        "heal_amount": 32,
+        "damage_buff_multiplier": 1.35,
+        "duration_seconds": 6.0
+      },
+      {
+        "recipe_id": "recipe_tiger_seal_unveil",
+        "name": "흑호 인장 해독",
+        "requires_boss_defeated": "giant_changgui_black_tiger",
+        "grants_clue_id": "act1_cauldron_clue_tiger_seal",
+        "unlocks_hidden_map": "귀신 황소 장터"
+      }
+    ],
+    "clue_id": "act1_cauldron_clue_tiger_seal",
+    "unlock_hidden_map": "귀신 황소 장터"
+  },
+  "interactables": [
+    {
+      "id": "obj_act1_alchemy_cauldron",
+      "type": "cauldron",
+      "name": "연단 가마솥",
+      "zone_id": "zone_bamboo_tavern",
+      "asset_path": "res://assets/props/prop_cauldron.png",
+      "grants_clue_id": "act1_cauldron_clue_tiger_seal",
+      "unlocks_region": "귀신 황소 장터"
+    },
+    {
+      "id": "obj_act1_market_gate",
+      "type": "portal_gate",
+      "name": "귀신 황소 장터 결계문",
+      "zone_id": "zone_mountain_ferry",
+      "asset_path": "res://assets/props/prop_market_gate.png",
+      "requires_clue_id": "act1_cauldron_clue_tiger_seal",
+      "unlocks_region": "귀신 황소 장터"
+    }
+  ],
   "clues": [
     {
       "id": "act1_cauldron_clue_tiger_seal",
       "name": "가마솥 흑호 인장",
-      "description": "거대 창귀 흑호를 제압한 뒤 드러난 약재 가마솥 바닥의 봉인 인장. 다음 조사지 '귀신 황소 장터'의 결계를 해제한다.",
+      "description": "거대 창귀 흑호를 제압한 뒤 드러난 연단 가마솥 바닥의 봉인 인장. 히든 맵 '귀신 황소 장터'의 결계를 해제한다.",
       "source": "boss_drop_cauldron",
       "unlocks_region": "귀신 황소 장터"
     }
@@ -107,13 +275,30 @@
   "unlock_target": {
     "region_id": "act2_ghost_ox_market",
     "region_name": "귀신 황소 장터",
+    "unlock_type": "hidden_map",
     "required_clue_id": "act1_cauldron_clue_tiger_seal",
     "next_act": 2
   },
+  "system_refs": [
+    "sys_movement",
+    "sys_slash_combat",
+    "sys_alchemy",
+    "sys_class_cycle",
+    "sys_equipment_grades",
+    "sys_region_zones",
+    "sys_boss_patterns",
+    "sys_clue_unlock",
+    "sys_restart_loop",
+    "sys_sprite_swapping"
+  ],
   "assets": {
     "player_uigeumbu_officer": "res://assets/characters/player_uigeumbu_officer.png",
     "player_taoist_exorcist": "res://assets/characters/player_taoist_exorcist.png",
-    "player_royal_apothecary": "res://assets/characters/player_royal_apothecary.png",
+    "player_shaman_mudang": "res://assets/characters/player_shaman_mudang.png",
+    "player_tiger_hunter_gunner": "res://assets/characters/player_tiger_hunter_gunner.png",
+    "player_warrior_monk": "res://assets/characters/player_warrior_monk.png",
+    "player_blacksmith_butcher": "res://assets/characters/player_blacksmith_butcher.png",
+    "player_peddler_merchant": "res://assets/characters/player_peddler_merchant.png",
     "boss_black_tiger": "res://assets/bosses/boss_black_tiger.png",
     "prop_cauldron": "res://assets/props/prop_cauldron.png",
     "prop_market_gate": "res://assets/props/prop_market_gate.png",

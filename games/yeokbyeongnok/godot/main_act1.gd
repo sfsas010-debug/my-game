@@ -19,7 +19,11 @@ extends Node2D
 @export var player_sprite_paths: Dictionary = {
 	"uigeumbu_officer": "res://assets/characters/player_uigeumbu_officer.png",
 	"taoist_exorcist": "res://assets/characters/player_taoist_exorcist.png",
-	"royal_apothecary": "res://assets/characters/player_royal_apothecary.png",
+	"shaman_mudang": "res://assets/characters/player_shaman_mudang.png",
+	"tiger_hunter_gunner": "res://assets/characters/player_tiger_hunter_gunner.png",
+	"warrior_monk": "res://assets/characters/player_warrior_monk.png",
+	"blacksmith_butcher": "res://assets/characters/player_blacksmith_butcher.png",
+	"peddler_merchant": "res://assets/characters/player_peddler_merchant.png",
 }
 @export var boss_sprite_path: String = "res://assets/bosses/boss_black_tiger.png"
 @export var cauldron_sprite_path: String = "res://assets/props/prop_cauldron.png"
@@ -29,7 +33,8 @@ extends Node2D
 # ---------------------------------------------------------------------------
 # Constants / Arena
 # ---------------------------------------------------------------------------
-const DATA_PATH := "res://../data/act1_mvp.json"
+const DATA_PATH_PRIMARY := "res://data/act1_mvp.json"
+const DATA_PATH_FALLBACK := "res://../data/act1_mvp.json"
 const ARENA_RECT := Rect2(80.0, 120.0, 1120.0, 520.0)
 const PLAYER_RADIUS := 20.0
 const CAULDRON_POS := Vector2(640.0, 360.0)
@@ -168,11 +173,13 @@ func _ready() -> void:
 
 
 func _load_act1_data() -> void:
-	if FileAccess.file_exists(DATA_PATH):
-		var raw := FileAccess.get_file_as_string(DATA_PATH)
-		var parsed: Variant = JSON.parse_string(raw)
-		if parsed is Dictionary:
-			act1_data = parsed
+	for path in [DATA_PATH_PRIMARY, DATA_PATH_FALLBACK]:
+		if FileAccess.file_exists(path):
+			var raw := FileAccess.get_file_as_string(path)
+			var parsed: Variant = JSON.parse_string(raw)
+			if parsed is Dictionary:
+				act1_data = parsed
+				break
 
 	if act1_data.has("initial_rank"):
 		initial_rank = str(act1_data["initial_rank"])

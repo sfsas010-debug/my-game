@@ -57,12 +57,13 @@
 
 ---
 
-## 4. 남은 TODO 및 주의사항
+## 4. 남은 실기 검증 항목 및 패키징 주의사항
 
-- [ ] 기존 로컬/드라이브에 원본 `handoff-summary.md`, `design-gdd.md`가 있다면 본 세션의 `act1_mvp.json` 수치·문구와 대조 반영
-- [ ] Godot 4.2+ 환경에서 `games/yeokbyeongnok/godot/project.godot`를 열어 실제 플레이/피격 판정/UI 배치 확인
-- [ ] Export(웹/실행 파일) 시 `res://../data/act1_mvp.json` 상대 경로는 패키징에서 누락될 수 있으므로 `godot/data/`로 복사하거나 내장 데이터 로더로 정리
-- [ ] 시안 PNG 스프라이트를 `godot/assets/{characters,bosses,props,fx}/`에 투입해 `Sprite2D` 실기 표시 확인
+- [ ] Godot 4.2+ 환경에서 `games/yeokbyeongnok/godot/project.godot`를 열어 실제 플레이/피격 판정/UI 배치/한글 폰트 렌더링 확인
+- [ ] **`HP: 0` 이후 재시작 흐름 실기 확인**: 사망 오버레이(`player_dead`) 노출 후 `R` 키 및 재시작 버튼(`restart_button`)으로 플레이어/보스/연단/단서/해금 상태가 완전 초기화되는지 검증
+- [ ] **승리·해금 연출 상태 실기 확인**: `거대 창귀 흑호` 제압 → 연단 가마솥 단서(`act1_cauldron_clue_tiger_seal`) 회수 → 히든 맵 `'귀신 황소 장터'` 해금 배너·동쪽 결계문 점등·오버레이 전환 확인
+- [ ] 시안 PNG 스프라이트를 `godot/assets/{characters,bosses,props,fx}/`에 투입해 7직업 및 보스/프롭 `Sprite2D` 실기 표시 확인
+- [ ] **패키징 주의사항**: `main_act1.gd`가 Export 안전성을 위해 `res://data/act1_mvp.json`을 우선 탐색하고 없으면 `res://../data/act1_mvp.json` → 내장 기본값 순으로 폴백하도록 변경했습니다. 현재 `godot/data/act1_mvp.json`에 동기화 복사본을 두었으므로, **`data/act1_mvp.json` 수정 시 반드시 `godot/data/act1_mvp.json`도 함께 동기화**해야 합니다.
 - [ ] 2~5막(`data/acts_2_5.json`) 상세 구현은 1막 플레이 검증 완료 후 진행
 
 ---
@@ -70,33 +71,46 @@
 ## 5. 커밋 요약
 
 - 브랜치: `feat/yeokbyeongnok-act1-mvp`
-- 커밋 내용: 본 보고서 작성 직후 `games/yeokbyeongnok/` 변경분 일괄 커밋 (상세 해시는 git log 기준)
+- 커밋 내용:
+  - `7268aad`: 1막 MVP 스캐폴드, `validate_data.py`, `Sprite2D` 교체 구조, 초기 아침 보고서
+  - `e537c7e`: `design-gdd.md` 추가 및 7장 불일치 기록
+  - 금번 커밋: 1막 데이터/2~5막 스키마/검증기 정합성 동기화 및 `godot/data/act1_mvp.json` Export 안전 로더 반영
 
 ---
 
 ## 6. 다음 세션 추천 1순위
 
-**Godot 4.2+에서 `games/yeokbyeongnok/godot/` 프로젝트를 열어 1막 플레이 루프·보스 패턴 2종(`pounce_charge`, `roar_shockwave`)·한글 폰트 렌더링·`act1_cauldron_clue_tiger_seal` → `'귀신 황소 장터'` 해금 연출을 실기 검증하고, 아래 7장의 `design-gdd.md` 누락/불일치 항목을 데이터와 검증기에 반영할 것.**
+**Godot 4.2+에서 `games/yeokbyeongnok/godot/` 프로젝트를 열어 1막 플레이 루프·보스 패턴 2종(`pounce_charge`, `roar_shockwave`)·`HP: 0` 재시작(`R`/버튼)·단서(`act1_cauldron_clue_tiger_seal`) → `'귀신 황소 장터'` 해금 연출을 실기 검증할 것.**
 
 ---
 
-## 7. `design-gdd.md` 대조 결과 (누락 키 · 불일치 항목)
+## 7. `design-gdd.md` 대조 결과 및 해소 내역
 
-추가된 `docs/design-gdd.md` 명세를 기존 `data/act1_mvp.json`, `data/systems_catalog.json`, `tools/validate_data.py`와 대조한 결과입니다. (기존 파일은 수정하지 않고 불일치·누락 항목만 기록)
+이전 세션에 기록했던 누락 키·불일치 항목을 통합 기획서 기준으로 **전량 해소**하고 검증 통과(`validate_data.py` 0 errors, 0 warnings)했습니다.
 
-### `data/act1_mvp.json`
-- **`region_name` 불일치**: 현재 `"삼경 마을 어귀 — 약재 가마터"` ↔ GDD `"대나무숲 주막 · 산촌 나루터"` (하위 구역 `zones`/`sub_regions` 키 누락)
-- **`classes` 수 불일치(4직업 누락)**: 현재 3직업(`의금부 무관`, `도사`, `약재상`) ↔ GDD 7직업(`착호갑사`, `무당`, `대장장이`, `순라군` 누락)
-- **장비 5등급 키 누락**: `equipment_grades`(`일반` / `고급` / `희귀` / `영웅` / `전설`) 정의 없음
-- **상호작용 오브젝트 구조 키 누락**: `assets.prop_cauldron`은 있으나 `cauldron`/`interactables` 데이터 키 없음
+### `data/act1_mvp.json` (해소 완료 + `godot/data/act1_mvp.json` 동기화)
+- [x] **`region_name` / `zones` / `sub_regions`**: `"대나무숲 주막과 산촌 나루터"`로 교체, `zones` 및 `sub_regions`(`"대나무숲 주막"`, `"산촌 나루터"`) 추가
+- [x] **`classes` 7직업 확장**: 초기 `의금부 무관` 외 `도사`, `무당`, `착호갑사·포수`, `승병`, `야장·백정`, `보부상` 반영 및 `active_class_index`, `tier`(`base` 5 + `expansion` 2), `mvp_unlocked` 플래그 분리
+- [x] **`equipment_grades` 5등급 추가**: `평민(일반)` → `사대부(마법)` → `명장(희귀)` → `어사(전설)` → `국보(신화)` 순서/색상/접사 수 정의
+- [x] **`cauldron` / `interactables` 추가**: 연단 가마솥 합성 규칙(`recipe_healing_dan`, `recipe_tiger_seal_unveil`) 및 `act1_cauldron_clue_tiger_seal` → 히든 맵 `'귀신 황소 장터'` 해금 조건 명시
+- [x] **`system_refs` 추가**: `systems_catalog.json` 시스템 ID 10종 연결
 
-### `data/systems_catalog.json`
-- **누락 시스템**: `sys_equipment_grades`(장비 5등급), `sys_region_zones`(1막 `대나무숲 주막`·`산촌 나루터` 구역 전환) 미등록
-- **메타 누락**: `sys_class_cycle`에 7직업 기준 제약/설명 없음
+### `data/systems_catalog.json` (해소 완료)
+- [x] 누락 시스템 추가: `sys_equipment_grades`, `sys_region_zones`
+- [x] `sys_class_cycle` 메타 갱신: 7직업(기본 5 + 확장 2) 및 MVP 1직업 시작 규칙 명시
+- [x] 2~5막 확장 시스템 초안 추가: `sys_talisman_runeword`, `sys_samgyeong_market`, `sys_fortress_wave_defense`
 
-### `tools/validate_data.py`
-- **직업 수 검증 누락**: `classes`가 비어 있지 않은지만 확인(GDD 7직업 수 미검증)
-- **장비 5등급 검증 누락**: `equipment_grades` 키 및 5등급(`일반`~`전설`) 검증 규칙 없음
-- **1막 지역명/서브 구역 검증 누락**: `region_name` 및 `zones`/`sub_regions` 검증 없음
-- **교차 검증 확장 여지**: `systems_catalog.json` 시스템 ID와 `act1_mvp.json` 항목 간 매핑 검증 없음
+### `data/acts_2_5.json` (해소 완료)
+- [x] 2막: `황사 부는 서해 포구와 지하 왕릉` / 보스 `제1 원귀 두역신` (히든 맵 `귀신 황소 장터` 및 `act1_cauldron_clue_tiger_seal` 교차 참조 유지)
+- [x] 3막: `폐허가 된 한양 저잣거리와 종묘` / 보스 `제2 원귀 화마 불가사리`
+- [x] 4막: `임진의 산성과 갈라진 경복궁 지하 사직단` / 보스 `타락한 왕세자 적월대군`
+- [x] 5막: `눈보라 치는 백두산 설원 산성과 저승의 끝` / 보스 `태초의 빙룡`
+
+### `tools/validate_data.py` (해소 완료)
+- [x] `region_name == "대나무숲 주막과 산촌 나루터"` 및 `zones`/`sub_regions` 검증 추가
+- [x] `classes` 7직업(기본 5 + 확장 2), 중복 ID, `active_class_index`, `mvp_unlocked` 검증 추가
+- [x] `equipment_grades` 5등급(`평민`~`국보`) 순서/키 검증 추가
+- [x] `cauldron`/`interactables` 필수 키 및 `res://assets/` 접두어 검증 추가
+- [x] `systems_catalog.json` ↔ `act1_mvp.json` (`system_refs`) 및 `hidden_maps` 교차 검증 추가
+
 
