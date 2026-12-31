@@ -20,6 +20,7 @@
       "hidden_map_region_id": "hidden_ghost_ox_market",
       "hidden_map_name": "귀신 황소 장터",
       "boss_name": "제1 원귀 두역신",
+      "boss_sprite_path": "res://assets/bosses/boss_duyeoksin.png",
       "feature_key": "samgyeong_market_seal_1",
       "wave_defense_enabled": true,
       "system_refs": [
@@ -35,6 +36,7 @@
       "region_name": "폐허가 된 한양 저잣거리와 종묘",
       "unlock_clue_id": "act2_tbd_clue",
       "boss_name": "제2 원귀 화마 불가사리",
+      "boss_sprite_path": "res://assets/bosses/boss_hwama_bulgasari.png",
       "feature_key": "talisman_runeword_tier2",
       "wave_defense_enabled": true,
       "system_refs": [
@@ -50,6 +52,7 @@
       "region_name": "임진의 산성과 갈라진 경복궁 지하 사직단",
       "unlock_clue_id": "act3_tbd_clue",
       "boss_name": "타락한 왕세자 적월대군",
+      "boss_sprite_path": "res://assets/bosses/boss_jeokwol_prince.png",
       "feature_key": "mercenary_tier_royal",
       "wave_defense_enabled": true,
       "system_refs": [
@@ -65,6 +68,7 @@
       "region_name": "눈보라 치는 백두산 설원 산성과 저승의 끝",
       "unlock_clue_id": "act4_tbd_clue",
       "boss_name": "태초의 빙룡",
+      "boss_sprite_path": "res://assets/bosses/boss_primordial_ice_dragon.png",
       "feature_key": "samgyeong_endless_abyss",
       "wave_defense_enabled": true,
       "system_refs": [

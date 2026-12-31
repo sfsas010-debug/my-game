@@ -18,7 +18,10 @@
       "id": "sys_alchemy",
       "name": "연단(가마솥 합성·회복 및 일시 피해 버프)",
       "status": "implemented_act1",
-      "input_keys": ["C"]
+      "input_keys": ["C"],
+      "meta": {
+        "elements": ["화", "수", "뇌", "귀"]
+      }
     },
     {
       "id": "sys_class_cycle",
@@ -39,7 +42,8 @@
       "status": "implemented_act1",
       "input_keys": [],
       "meta": {
-        "grade_order": ["평민", "사대부", "명장", "어사", "국보"]
+        "grade_order": ["평민", "사대부", "명장", "어사", "국보"],
+        "rarity_labels": ["일반", "마법", "희귀", "전설", "신화"]
       }
     },
     {
@@ -77,7 +81,7 @@
     },
     {
       "id": "sys_talisman_runeword",
-      "name": "부적 룬워드 조합 시스템",
+      "name": "천자문 부적 조합(룬워드) 시스템",
       "status": "planned",
       "input_keys": [],
       "target_acts": [2, 3, 4, 5]
