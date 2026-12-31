@@ -157,11 +157,7 @@ var overlay_title: Label
 var overlay_desc: Label
 var restart_button: Button
 
-# Dynamic key fallback to avoid hard dependency on custom InputMap actions
-var _slash_pressed_prev: bool = false
-var _alchemy_pressed_prev: bool = false
-var _tab_pressed_prev: bool = false
-var _restart_pressed_prev: bool = false
+
 
 
 func _ready() -> void:
@@ -361,42 +357,63 @@ func _setup_hud() -> void:
 	boss_pattern_label.add_theme_font_size_override("font_size", 13)
 	boss_hud_container.add_child(boss_pattern_label)
 
-	# Top-right unlock / event banner
+	# Top-center unlock / event / status banner
 	banner_panel = PanelContainer.new()
-	banner_panel.position = Vector2(360, 108)
-	banner_panel.custom_minimum_size = Vector2(560, 48)
+	banner_panel.set_anchors_preset(Control.PRESET_TOP_WIDE)
+	banner_panel.offset_left = 180.0
+	banner_panel.offset_right = -180.0
+	banner_panel.offset_top = 104.0
+	banner_panel.offset_bottom = 156.0
 	banner_panel.visible = false
 	hud_layer.add_child(banner_panel)
 
 	banner_label = Label.new()
 	banner_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	banner_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	banner_label.add_theme_font_size_override("font_size", 20)
+	banner_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	banner_label.add_theme_font_size_override("font_size", 18)
 	banner_label.modulate = Color(1.0, 0.88, 0.45)
 	banner_panel.add_child(banner_label)
 
-	# Bottom controls legend
+	# Bottom controls legend (anchored with safe margins so text never clips)
+	var controls_panel := PanelContainer.new()
+	controls_panel.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
+	controls_panel.offset_left = 20.0
+	controls_panel.offset_right = -20.0
+	controls_panel.offset_top = -54.0
+	controls_panel.offset_bottom = -12.0
+	controls_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hud_layer.add_child(controls_panel)
+
 	var controls_label := Label.new()
-	controls_label.position = Vector2(20, 678)
 	controls_label.text = "[WASD/방향키] 이동   [Space] 베기   [C] 연단(회복+공격력 버프)   [Tab] 직업 순환   [R] 재시작"
+	controls_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	controls_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	controls_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	controls_label.add_theme_font_size_override("font_size", 14)
 	controls_label.modulate = Color(0.84, 0.82, 0.76)
-	hud_layer.add_child(controls_label)
+	controls_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	controls_panel.add_child(controls_label)
 
 	# Center defeat / clear overlay
 	center_overlay = PanelContainer.new()
-	center_overlay.position = Vector2(410, 250)
-	center_overlay.custom_minimum_size = Vector2(460, 180)
+	center_overlay.set_anchors_preset(Control.PRESET_CENTER)
+	center_overlay.offset_left = -250.0
+	center_overlay.offset_right = 250.0
+	center_overlay.offset_top = -100.0
+	center_overlay.offset_bottom = 100.0
 	center_overlay.visible = false
 	hud_layer.add_child(center_overlay)
 
 	var o_vbox := VBoxContainer.new()
 	o_vbox.alignment = BoxContainer.ALIGNMENT_CENTER
+	o_vbox.add_theme_constant_override("separation", 10)
 	center_overlay.add_child(o_vbox)
 
 	overlay_title = Label.new()
 	overlay_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	overlay_title.add_theme_font_size_override("font_size", 26)
+	overlay_title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	overlay_title.add_theme_font_size_override("font_size", 24)
 	o_vbox.add_child(overlay_title)
 
 	overlay_desc = Label.new()
@@ -406,6 +423,8 @@ func _setup_hud() -> void:
 
 	restart_button = Button.new()
 	restart_button.text = "다시 시작 (R)"
+	restart_button.focus_mode = Control.FOCUS_NONE
+	restart_button.mouse_filter = Control.MOUSE_FILTER_STOP
 	restart_button.pressed.connect(_reset_game)
 	o_vbox.add_child(restart_button)
 
@@ -478,19 +497,53 @@ func _reset_game() -> void:
 	queue_redraw()
 
 
+func _input(event: InputEvent) -> void:
+	if not (event is InputEventKey):
+		return
+	var key_event := event as InputEventKey
+	if not key_event.pressed or key_event.echo:
+		return
+
+	var code: Key = key_event.keycode
+	var phys: Key = key_event.physical_keycode
+
+	# R (재시작): HP 0 / 사망 상태 또는 클리어(해금) 상태에서 항상 즉시 동작
+	if code == KEY_R or phys == KEY_R:
+		if player_dead or player_hp <= 0.0 or market_unlocked:
+			_reset_game()
+			get_viewport().set_input_as_handled()
+		return
+
+	if player_dead or player_hp <= 0.0:
+		return
+
+	# Tab (직업 순환): GUI 포커스 이동보다 우선 처리
+	if code == KEY_TAB or phys == KEY_TAB:
+		_trigger_class_cycle()
+		get_viewport().set_input_as_handled()
+	# Space (베기): 버튼/UI 포커스로 삼켜지지 않도록 우선 처리
+	elif code == KEY_SPACE or phys == KEY_SPACE:
+		if player_slash_cd_left <= 0.0:
+			_perform_slash()
+		get_viewport().set_input_as_handled()
+	# C (연단): 한/영 IME 입력 상태에서도 physical_keycode로 반응
+	elif code == KEY_C or phys == KEY_C:
+		_trigger_alchemy()
+		get_viewport().set_input_as_handled()
+
+
 func _process(delta: float) -> void:
-	_handle_restart_input()
-	if player_dead:
+	if player_dead or player_hp <= 0.0:
+		if not player_dead:
+			_enter_defeat_state()
 		_update_camera_shake(delta)
 		_update_floating_texts(delta)
+		_update_hud()
 		queue_redraw()
 		return
 
 	_update_timers(delta)
-	_handle_class_cycle_input()
 	_handle_movement(delta)
-	_handle_slash_input()
-	_handle_alchemy_input()
 	_update_boss(delta)
 	_check_cauldron_clue_and_unlock()
 	_update_afterimages(delta)
@@ -510,25 +563,17 @@ func _update_timers(delta: float) -> void:
 	boss_flash_timer = maxf(0.0, boss_flash_timer - delta)
 	if unlock_banner_timer > 0.0:
 		unlock_banner_timer = maxf(0.0, unlock_banner_timer - delta)
-		if unlock_banner_timer <= 0.0 and banner_panel != null and not market_unlocked:
+		if unlock_banner_timer <= 0.0 and banner_panel != null and not market_unlocked and not player_dead:
 			banner_panel.visible = false
 
 
-func _handle_restart_input() -> void:
-	var pressed := Input.is_physical_key_pressed(KEY_R)
-	if pressed and not _restart_pressed_prev and (player_dead or market_unlocked):
-		_reset_game()
-	_restart_pressed_prev = pressed
-
-
-func _handle_class_cycle_input() -> void:
-	var pressed := Input.is_physical_key_pressed(KEY_TAB)
-	if pressed and not _tab_pressed_prev and classes_data.size() > 1:
-		class_index = (class_index + 1) % classes_data.size()
-		_apply_class_stats(true)
-		var cls := _get_current_class()
-		_spawn_floating_text(player_pos + Vector2(0, -34), "직업: %s" % str(cls.get("name", "")), Color(0.95, 0.9, 0.6))
-	_tab_pressed_prev = pressed
+func _trigger_class_cycle() -> void:
+	if classes_data.size() <= 1:
+		return
+	class_index = (class_index + 1) % classes_data.size()
+	_apply_class_stats(true)
+	var cls := _get_current_class()
+	_spawn_floating_text(player_pos + Vector2(0, -34), "직업: %s" % str(cls.get("name", "")), Color(0.95, 0.9, 0.6))
 
 
 func _handle_movement(delta: float) -> void:
@@ -550,13 +595,6 @@ func _handle_movement(delta: float) -> void:
 		player_pos += move * speed * delta
 		player_pos.x = clampf(player_pos.x, ARENA_RECT.position.x + PLAYER_RADIUS, ARENA_RECT.end.x - PLAYER_RADIUS)
 		player_pos.y = clampf(player_pos.y, ARENA_RECT.position.y + PLAYER_RADIUS, ARENA_RECT.end.y - PLAYER_RADIUS)
-
-
-func _handle_slash_input() -> void:
-	var pressed := Input.is_physical_key_pressed(KEY_SPACE)
-	if pressed and not _slash_pressed_prev and player_slash_cd_left <= 0.0:
-		_perform_slash()
-	_slash_pressed_prev = pressed
 
 
 func _perform_slash() -> void:
@@ -588,20 +626,19 @@ func _perform_slash() -> void:
 			_damage_boss(dmg)
 
 
-func _handle_alchemy_input() -> void:
-	var pressed := Input.is_physical_key_pressed(KEY_C)
-	if pressed and not _alchemy_pressed_prev:
-		if alchemy_charges > 0 and alchemy_cd_left <= 0.0:
-			alchemy_charges -= 1
-			alchemy_cd_left = alchemy_cooldown
-			var healed := minf(alchemy_heal, player_max_hp - player_hp)
-			player_hp = minf(player_max_hp, player_hp + alchemy_heal)
-			alchemy_buff_left = alchemy_buff_duration
-			_spawn_floating_text(player_pos + Vector2(0, -40), "연단! +%d HP / 공격↑" % int(roundf(healed)), Color(0.45, 0.96, 0.6))
-			_add_shake(3.0)
-		elif alchemy_charges <= 0:
-			_spawn_floating_text(player_pos + Vector2(0, -34), "연단 소진", Color(0.85, 0.65, 0.55))
-	_alchemy_pressed_prev = pressed
+func _trigger_alchemy() -> void:
+	if alchemy_charges > 0 and alchemy_cd_left <= 0.0:
+		alchemy_charges -= 1
+		alchemy_cd_left = alchemy_cooldown
+		var healed := minf(alchemy_heal, player_max_hp - player_hp)
+		player_hp = minf(player_max_hp, player_hp + alchemy_heal)
+		alchemy_buff_left = alchemy_buff_duration
+		_spawn_floating_text(player_pos + Vector2(0, -40), "연단! +%d HP / 공격↑" % int(roundf(healed)), Color(0.45, 0.96, 0.6))
+		_add_shake(3.0)
+	elif alchemy_charges <= 0:
+		_spawn_floating_text(player_pos + Vector2(0, -34), "연단 소진", Color(0.85, 0.65, 0.55))
+	else:
+		_spawn_floating_text(player_pos + Vector2(0, -34), "연단 재사용 대기 (%.1fs)" % alchemy_cd_left, Color(0.85, 0.8, 0.6))
 
 
 func _damage_boss(amount: float) -> void:
@@ -617,6 +654,20 @@ func _damage_boss(amount: float) -> void:
 		_spawn_floating_text(CAULDRON_POS + Vector2(0, -48), "단서 출현!", Color(1.0, 0.85, 0.35))
 
 
+func _enter_defeat_state() -> void:
+	player_hp = 0.0
+	player_dead = true
+	if banner_panel != null and banner_label != null:
+		banner_label.text = "사망 (HP: 0) — [R] 키 또는 재시작 버튼으로 다시 시작"
+		banner_panel.visible = true
+	if center_overlay != null:
+		overlay_title.text = "전사 — 흑호의 원혼에 삼켜졌다"
+		overlay_desc.text = "HP: 0 / R 키 또는 아래 버튼으로 1막을 다시 시작할 수 있습니다."
+		center_overlay.visible = true
+		center_overlay.move_to_front()
+	_update_hud()
+
+
 func _damage_player(amount: float) -> void:
 	if player_hit_invuln > 0.0 or player_dead:
 		return
@@ -626,10 +677,7 @@ func _damage_player(amount: float) -> void:
 	_add_shake(9.0)
 	_spawn_floating_text(player_pos + Vector2(0, -32), "-%d" % int(roundf(amount)), Color(1.0, 0.35, 0.35))
 	if player_hp <= 0.0:
-		player_dead = true
-		overlay_title.text = "전사 — 흑호의 원혼에 삼켜졌다"
-		overlay_desc.text = "R 키 또는 아래 버튼으로 1막을 다시 시작할 수 있습니다."
-		center_overlay.visible = true
+		_enter_defeat_state()
 
 
 func _update_boss(delta: float) -> void:
@@ -778,7 +826,9 @@ func _update_hud() -> void:
 	var buff_txt := (" | 버프 %.1fs" % alchemy_buff_left) if alchemy_buff_left > 0.0 else ""
 	hud_cooldown_label.text = "베기: %s  |  연단: %s%s" % [slash_txt, alch_txt, buff_txt]
 
-	if market_unlocked:
+	if player_dead or player_hp <= 0.0:
+		hud_clue_label.text = "사망 (HP: 0) — [R] 키 또는 재시작 버튼으로 다시 시작"
+	elif market_unlocked:
 		hud_clue_label.text = "단서 완료: %s → '%s' 해금!" % [clue_id, unlock_region_name]
 	elif cauldron_revealed:
 		hud_clue_label.text = "목표: 중앙 가마솥으로 이동해 단서(%s) 회수" % clue_id
