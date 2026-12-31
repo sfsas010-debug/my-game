@@ -1,0 +1,20 @@
+; Engine configuration file.
+; Minimal Godot 4.x config for Yeokbyeongnok Act 1 MVP.
+
+config_version=5
+
+[application]
+
+config/name="역병록: 삼경의 봉인 (1막 MVP)"
+run/main_scene="res://main_act1.tscn"
+config/features=PackedStringArray("4.2", "Forward Plus")
+
+[display]
+
+window/size/viewport_width=1280
+window/size/viewport_height=720
+window/stretch/mode="canvas_items"
+
+[rendering]
+
+environment/defaults/default_clear_color=Color(0.075, 0.068, 0.082, 1)

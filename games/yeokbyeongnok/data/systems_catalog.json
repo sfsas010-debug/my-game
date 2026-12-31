@@ -1,0 +1,111 @@
+{
+  "schema_version": "1.2",
+  "game_id": "yeokbyeongnok",
+  "systems": [
+    {
+      "id": "sys_movement",
+      "name": "8방향 이동 및 경계 클램핑",
+      "status": "implemented_act1",
+      "input_keys": ["WASD", "Arrows"]
+    },
+    {
+      "id": "sys_slash_combat",
+      "name": "베기 공격·쿨다운·잔상·히트 피드백",
+      "status": "implemented_act1",
+      "input_keys": ["Space"]
+    },
+    {
+      "id": "sys_alchemy",
+      "name": "연단(가마솥 합성·회복 및 일시 피해 버프)",
+      "status": "implemented_act1",
+      "input_keys": ["C"],
+      "meta": {
+        "elements": ["화", "수", "뇌", "귀"]
+      }
+    },
+    {
+      "id": "sys_class_cycle",
+      "name": "직업 순환 및 초기 신분 HUD",
+      "status": "implemented_act1",
+      "input_keys": ["Tab"],
+      "meta": {
+        "total_classes": 7,
+        "base_classes_count": 5,
+        "expansion_classes_count": 2,
+        "mvp_start_class_id": "uigeumbu_officer",
+        "mvp_start_rule": "MVP는 의금부 무관 1직업으로 시작하고 Tab 순환으로 나머지 직업 데이터 연동을 검증한다."
+      }
+    },
+    {
+      "id": "sys_equipment_grades",
+      "name": "장비 5등급 체계(평민~국보)",
+      "status": "implemented_act1",
+      "input_keys": [],
+      "meta": {
+        "grade_order": ["평민", "사대부", "명장", "어사", "국보"],
+        "rarity_labels": ["일반", "마법", "희귀", "전설", "신화"]
+      }
+    },
+    {
+      "id": "sys_region_zones",
+      "name": "1막 대나무숲 주막·산촌 나루터 구역 전환",
+      "status": "implemented_act1",
+      "input_keys": [],
+      "meta": {
+        "act1_zones": ["대나무숲 주막", "산촌 나루터"]
+      }
+    },
+    {
+      "id": "sys_boss_patterns",
+      "name": "거대 창귀 흑호 체력바 및 2종 패턴",
+      "status": "implemented_act1",
+      "input_keys": []
+    },
+    {
+      "id": "sys_clue_unlock",
+      "name": "단서 획득 및 히든 맵 해금 연출",
+      "status": "implemented_act1",
+      "input_keys": []
+    },
+    {
+      "id": "sys_restart_loop",
+      "name": "플레이어 HP·사망/승리 후 재시작",
+      "status": "implemented_act1",
+      "input_keys": ["R"]
+    },
+    {
+      "id": "sys_sprite_swapping",
+      "name": "시안 Sprite2D 에셋 경로 분리 및 폴백 렌더",
+      "status": "implemented_act1",
+      "input_keys": []
+    },
+    {
+      "id": "sys_talisman_runeword",
+      "name": "천자문 부적 조합(룬워드) 시스템",
+      "status": "planned",
+      "input_keys": [],
+      "target_acts": [2, 3, 4, 5]
+    },
+    {
+      "id": "sys_samgyeong_market",
+      "name": "삼경 장터(귀신 황소 장터) 교역·암거래 시스템",
+      "status": "planned",
+      "input_keys": [],
+      "target_acts": [2, 3]
+    },
+    {
+      "id": "sys_fortress_wave_defense",
+      "name": "산성 방어 웨이브 전투 시스템",
+      "status": "planned",
+      "input_keys": [],
+      "target_acts": [2, 3, 4, 5]
+    },
+    {
+      "id": "sys_inn_mercenaries",
+      "name": "주막·왕실 의병(용병) 고용 및 진급 시스템",
+      "status": "planned",
+      "input_keys": [],
+      "target_acts": [4, 5]
+    }
+  ]
+}
